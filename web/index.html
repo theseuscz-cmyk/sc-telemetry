@@ -238,7 +238,7 @@ function toggleTheme() { const t = document.documentElement.dataset.theme === "d
         <div class="goal-rate"><span data-i18n="goal.rateBy">Tempo z:</span>
           <button data-rate="session" onclick="setGoalRate('session')" data-i18n="goal.rSession">sezení</button>
           <button data-rate="last3" onclick="setGoalRate('last3')" data-i18n="goal.rLast3">3 sezení</button>
-          <button data-rate="profit" onclick="setGoalRate('profit')" data-i18n="goal.rProfit">Profit</button></div>
+          <button data-rate="hour" onclick="setGoalRate('hour')" data-i18n="goal.rHour">poslední hodina</button></div>
       </section>
     </div>
   </div>
@@ -516,14 +516,14 @@ function drawGoal(d, s) {
   if (mode === "last3") {  // poslední 3 sezení (min. 10 min) dohromady
     for (const x of d.sessions.filter(x => x.end - x.start >= 600).slice(0, 3)) { net += x.net; secs += x.end - x.start; }
     which = t("goal.rateLast3");
-  } else if (mode === "profit") {  // celá historie ve stylu Profit
-    ({net, secs} = d.profit_rate || {net: 0, secs: 0});
-    which = t("goal.rateProfit");
+  } else if (mode === "hour") {  // posledních 60 min hraní (i přes konec předchozího sezení)
+    ({net, secs} = d.hour_rate || {net: 0, secs: 0});
+    which = t("goal.rateHour");
   } else {
     if (s) { net = s.net; secs = s.end - s.start; }
     which = s && s.live ? t("goal.rateThis") : t("goal.rateLast");
   }
-  if (secs < GOAL_MIN_S) { sub.textContent = t(mode === "profit" ? "goal.noProfit" : "goal.measuring"); return; }
+  if (secs < GOAL_MIN_S) { sub.textContent = t("goal.measuring"); return; }
   const rate = net / (secs / 3600);
   if (rate <= 0) { sub.textContent = t("goal.noProgress", {which}); return; }
   sub.textContent = t("goal.eta", {dur: dur(left / rate * 3600), rate: fmt.format(Math.round(rate)), which});

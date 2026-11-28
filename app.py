@@ -141,22 +141,21 @@ class Store:
         spans.append([cur_from, until, cur_mode])
         return [sp for sp in spans if sp[1] > sp[0]]
 
-    def mode_rate(self, env: str, mode: str = "profit", now: float | None = None) -> dict:
-        """Tempo ve stylu hry `mode`: součet transakcí a odehraný čas (průnik stylu se sezeními) za celou historii."""
-        now = now or time.time()
+    def play_rate(self, env: str, window_s: float = 3600) -> dict:
+        """Tempo za posledních `window_s` sekund HRANÍ (jde zpět přes sezení, pauzy mezi nimi se přeskakují)."""
         with self.lock:
-            sess = self.db.execute("SELECT start_ts, end_ts FROM sessions WHERE env=? ORDER BY start_ts", (env,)).fetchall()
-            if not sess:
-                return {"net": 0, "secs": 0}
-            spans = [(a, b) for a, b, m in self.mode_spans(sess[0][0], now) if m == mode]
+            sess = self.db.execute("SELECT start_ts, end_ts FROM sessions WHERE env=? ORDER BY start_ts DESC",
+                                   (env,)).fetchall()
             secs, net = 0.0, 0
-            for a, b in spans:
-                for s, e in sess:
-                    lo, hi = max(a, s), min(b, max(e or s, s))  # živé sezení: end_ts drží heartbeat
-                    if hi > lo:
-                        secs += hi - lo
-                net += self.db.execute("SELECT COALESCE(SUM(diff), 0) FROM balance WHERE env=? AND kind='tx' "
-                                       "AND ts >= ? AND ts < ?", (env, a, b)).fetchone()[0]
+            for s, e in sess:  # živé sezení: end_ts drží heartbeat
+                e = max(e or s, s)
+                lo = max(s, e - (window_s - secs))
+                if e > lo:
+                    secs += e - lo
+                    net += self.db.execute("SELECT COALESCE(SUM(diff), 0) FROM balance WHERE env=? AND kind='tx' "
+                                           "AND ts >= ? AND ts <= ?", (env, lo, e + 60)).fetchone()[0]
+                if secs >= window_s - 1:
+                    break
         return {"net": net, "secs": round(secs)}
 
     # -- zápis
@@ -474,8 +473,8 @@ def build_state(store: Store, collector: Collector, env: str | None, range_s: fl
     data["section_names"] = i18n.categories()
     data["lang"] = i18n.get_lang()
     data["goal"] = load_goal()
-    if data["goal"] and data["goal"]["rate"] == "profit":
-        data["profit_rate"] = store.mode_rate(env, "profit")
+    if data["goal"] and data["goal"]["rate"] == "hour":
+        data["hour_rate"] = store.play_rate(env, 3600)
     data["sections_session"] = store.ledger.sections(env, sess["start"]) if sess else {}
     data["sections_all"] = store.ledger.sections(env, 0)
     lg, rng = store.ledger, ((sess["start"], None if sess["live"] else sess["end"] + 60) if sess else None)
@@ -660,7 +659,7 @@ def parse_args(argv=None):
 
 # ---------------------------------------------------------------- cíl (na co šetřím)
 GOAL_FILE = DATA / "cil.json"
-GOAL_RATES = ("session", "last3", "profit")  # z čeho se počítá tempo pro odhad času
+GOAL_RATES = ("session", "last3", "hour")  # z čeho se počítá tempo pro odhad času
 
 
 def load_goal() -> dict | None:
