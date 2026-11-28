@@ -141,6 +141,24 @@ class Store:
         spans.append([cur_from, until, cur_mode])
         return [sp for sp in spans if sp[1] > sp[0]]
 
+    def mode_rate(self, env: str, mode: str = "profit", now: float | None = None) -> dict:
+        """Tempo ve stylu hry `mode`: součet transakcí a odehraný čas (průnik stylu se sezeními) za celou historii."""
+        now = now or time.time()
+        with self.lock:
+            sess = self.db.execute("SELECT start_ts, end_ts FROM sessions WHERE env=? ORDER BY start_ts", (env,)).fetchall()
+            if not sess:
+                return {"net": 0, "secs": 0}
+            spans = [(a, b) for a, b, m in self.mode_spans(sess[0][0], now) if m == mode]
+            secs, net = 0.0, 0
+            for a, b in spans:
+                for s, e in sess:
+                    lo, hi = max(a, s), min(b, max(e or s, s))  # živé sezení: end_ts drží heartbeat
+                    if hi > lo:
+                        secs += hi - lo
+                net += self.db.execute("SELECT COALESCE(SUM(diff), 0) FROM balance WHERE env=? AND kind='tx' "
+                                       "AND ts >= ? AND ts < ?", (env, a, b)).fetchone()[0]
+        return {"net": net, "secs": round(secs)}
+
     # -- zápis
     def last_value(self, env: str):
         r = self.db.execute(
@@ -456,6 +474,8 @@ def build_state(store: Store, collector: Collector, env: str | None, range_s: fl
     data["section_names"] = i18n.categories()
     data["lang"] = i18n.get_lang()
     data["goal"] = load_goal()
+    if data["goal"] and data["goal"]["rate"] == "profit":
+        data["profit_rate"] = store.mode_rate(env, "profit")
     data["sections_session"] = store.ledger.sections(env, sess["start"]) if sess else {}
     data["sections_all"] = store.ledger.sections(env, 0)
     lg, rng = store.ledger, ((sess["start"], None if sess["live"] else sess["end"] + 60) if sess else None)
@@ -640,12 +660,14 @@ def parse_args(argv=None):
 
 # ---------------------------------------------------------------- cíl (na co šetřím)
 GOAL_FILE = DATA / "cil.json"
+GOAL_RATES = ("session", "last3", "profit")  # z čeho se počítá tempo pro odhad času
 
 
 def load_goal() -> dict | None:
     try:
         g = json.loads(GOAL_FILE.read_text(encoding="utf-8"))
-        return {"name": str(g.get("name") or ""), "amount": int(g["amount"])}
+        return {"name": str(g.get("name") or ""), "amount": int(g["amount"]),
+                "rate": g.get("rate") if g.get("rate") in GOAL_RATES else "session"}
     except (OSError, ValueError, KeyError, TypeError):
         return None
 
@@ -655,11 +677,14 @@ def save_goal(g: dict | None) -> bool:
     if g is None:
         GOAL_FILE.unlink(missing_ok=True)
         return True
-    amount = int(g["amount"])
+    old = load_goal() or {}
+    amount = int(g.get("amount", old.get("amount", 0)))
     if amount <= 0:
         return False
+    rate = g.get("rate", old.get("rate", "session"))
     GOAL_FILE.parent.mkdir(parents=True, exist_ok=True)
-    GOAL_FILE.write_text(json.dumps({"name": str(g.get("name") or "")[:60].strip(), "amount": amount},
+    GOAL_FILE.write_text(json.dumps({"name": str(g.get("name", old.get("name")) or "")[:60].strip(), "amount": amount,
+                                     "rate": rate if rate in GOAL_RATES else "session"},
                                     ensure_ascii=False), encoding="utf-8")
     return True
 

@@ -47,6 +47,10 @@ function toggleTheme() { const t = document.documentElement.dataset.theme === "d
   .card.goal .bar { height: 10px; border-radius: 5px; background: var(--grid); margin: 10px 0 8px; overflow: hidden; }
   .card.goal .bar > div { height: 100%; width: 0; border-radius: 5px; background: var(--series); transition: width .4s; }
   .card.goal .sub { color: var(--ink-2); font-size: 13px; }
+  .card.goal .goal-rate { display: flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 12px; color: var(--ink-2); }
+  .card.goal .goal-rate button { font: inherit; cursor: pointer; border: 1px solid var(--axis); border-radius: 6px;
+                                 background: transparent; color: var(--ink-2); padding: 2px 8px; }
+  .card.goal .goal-rate button.on { background: var(--grid); color: var(--ink); border-color: var(--ink-2); }
   .card.goal.done .bar > div { background: var(--good); }
   .card.goal.done .value { color: var(--good); }
   :root[data-theme="dark"] button.theme::before { content: "☀"; }
@@ -231,6 +235,10 @@ function toggleTheme() { const t = document.documentElement.dataset.theme === "d
         <div class="goal-row"><div class="value" id="goalValue">–</div><div class="goal-pct" id="goalPct"></div></div>
         <div class="bar"><div id="goalBar"></div></div>
         <div class="sub" id="goalSub">–</div>
+        <div class="goal-rate"><span data-i18n="goal.rateBy">Tempo z:</span>
+          <button data-rate="session" onclick="setGoalRate('session')" data-i18n="goal.rSession">sezení</button>
+          <button data-rate="last3" onclick="setGoalRate('last3')" data-i18n="goal.rLast3">3 sezení</button>
+          <button data-rate="profit" onclick="setGoalRate('profit')" data-i18n="goal.rProfit">Profit</button></div>
       </section>
     </div>
   </div>
@@ -502,12 +510,28 @@ function drawGoal(d, s) {
   if (left == null) { val.textContent = "–"; sub.textContent = "–"; return; }
   if (left <= 0) { val.textContent = t("goal.done"); sub.textContent = t("goal.over", {v: fmt.format(-left)}); return; }
   val.textContent = t("goal.left", {v: fmt.format(left)});
-  const secs = s ? s.end - s.start : 0;
-  const which = s && s.live ? t("goal.rateThis") : t("goal.rateLast");
-  if (!s || secs < GOAL_MIN_S) { sub.textContent = t("goal.measuring"); return; }
-  const rate = s.net / (secs / 3600);
+  const mode = g.rate || "session";
+  document.querySelectorAll(".goal-rate button").forEach(b => b.classList.toggle("on", b.dataset.rate === mode));
+  let net = 0, secs = 0, which;
+  if (mode === "last3") {  // poslední 3 sezení (min. 10 min) dohromady
+    for (const x of d.sessions.filter(x => x.end - x.start >= 600).slice(0, 3)) { net += x.net; secs += x.end - x.start; }
+    which = t("goal.rateLast3");
+  } else if (mode === "profit") {  // celá historie ve stylu Profit
+    ({net, secs} = d.profit_rate || {net: 0, secs: 0});
+    which = t("goal.rateProfit");
+  } else {
+    if (s) { net = s.net; secs = s.end - s.start; }
+    which = s && s.live ? t("goal.rateThis") : t("goal.rateLast");
+  }
+  if (secs < GOAL_MIN_S) { sub.textContent = t(mode === "profit" ? "goal.noProfit" : "goal.measuring"); return; }
+  const rate = net / (secs / 3600);
   if (rate <= 0) { sub.textContent = t("goal.noProgress", {which}); return; }
   sub.textContent = t("goal.eta", {dur: dur(left / rate * 3600), rate: fmt.format(Math.round(rate)), which});
+}
+
+async function setGoalRate(rate) {
+  await fetch("/api/goal", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({rate})});
+  refresh();
 }
 
 async function editGoal() {
