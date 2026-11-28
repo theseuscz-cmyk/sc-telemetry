@@ -455,6 +455,7 @@ def build_state(store: Store, collector: Collector, env: str | None, range_s: fl
     sess = next((s for s in data["sessions"] if s["live"]), data["sessions"][0] if data["sessions"] else None)
     data["section_names"] = i18n.categories()
     data["lang"] = i18n.get_lang()
+    data["goal"] = load_goal()
     data["sections_session"] = store.ledger.sections(env, sess["start"]) if sess else {}
     data["sections_all"] = store.ledger.sections(env, 0)
     lg, rng = store.ledger, ((sess["start"], None if sess["live"] else sess["end"] + 60) if sess else None)
@@ -565,6 +566,14 @@ def make_handler(store: Store, collector: Collector):
                 self.send(404, b"not found", "text/plain")
 
         def do_POST(self):
+            if self.path == "/api/goal":
+                try:
+                    body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    ok = save_goal(None if body.get("clear") else body)
+                except Exception:  # noqa: BLE001
+                    ok = False
+                self.send(200 if ok else 400, json.dumps({"ok": ok}).encode(), "application/json")
+                return
             if self.path == "/api/lang":
                 try:
                     body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
@@ -627,6 +636,32 @@ def parse_args(argv=None):
     ap.add_argument("--db", default=str(DATA / "auec.sqlite"))
     ap.add_argument("--mock", action="store_true", help="testovací režim s falešnou hrou")
     return ap.parse_args(argv)
+
+
+# ---------------------------------------------------------------- cíl (na co šetřím)
+GOAL_FILE = DATA / "cil.json"
+
+
+def load_goal() -> dict | None:
+    try:
+        g = json.loads(GOAL_FILE.read_text(encoding="utf-8"))
+        return {"name": str(g.get("name") or ""), "amount": int(g["amount"])}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def save_goal(g: dict | None) -> bool:
+    """g = {"name": "Taurus", "amount": 3900000}; None = zrušit cíl."""
+    if g is None:
+        GOAL_FILE.unlink(missing_ok=True)
+        return True
+    amount = int(g["amount"])
+    if amount <= 0:
+        return False
+    GOAL_FILE.parent.mkdir(parents=True, exist_ok=True)
+    GOAL_FILE.write_text(json.dumps({"name": str(g.get("name") or "")[:60].strip(), "amount": amount},
+                                    ensure_ascii=False), encoding="utf-8")
+    return True
 
 
 def app_version() -> str:

@@ -41,6 +41,14 @@ function toggleTheme() { const t = document.documentElement.dataset.theme === "d
   button.theme, button.lang { font: inherit; font-size: 14px; line-height: 1; cursor: pointer; border: 1px solid var(--axis);
                  border-radius: 8px; padding: 4px 8px; background: var(--surface); color: var(--ink); }
   button.theme:hover, button.lang:hover { background: var(--grid); }
+  .card.goal .goal-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-top: 4px; }
+  .card.goal .value { font-size: 24px; font-weight: 600; }
+  .card.goal .goal-pct { color: var(--ink-2); font-size: 14px; }
+  .card.goal .bar { height: 10px; border-radius: 5px; background: var(--grid); margin: 10px 0 8px; overflow: hidden; }
+  .card.goal .bar > div { height: 100%; width: 0; border-radius: 5px; background: var(--series); transition: width .4s; }
+  .card.goal .sub { color: var(--ink-2); font-size: 13px; }
+  .card.goal.done .bar > div { background: var(--good); }
+  .card.goal.done .value { color: var(--good); }
   :root[data-theme="dark"] button.theme::before { content: "☀"; }
   :root:not([data-theme="dark"]) button.theme::before { content: "☾"; }
   body { margin: 0; background: var(--page); color: var(--ink);
@@ -147,6 +155,7 @@ function toggleTheme() { const t = document.documentElement.dataset.theme === "d
         <button data-m="fun">For Fun</button>
       </div>
       <a class="navlink" href="/tdd" data-i18n="idx.tddLink">TDD přehled →</a>
+      <button class="lang" onclick="editGoal()" title="Nastavit cíl – na co šetříš" data-i18n-title="goal.btnTitle">🎯</button>
       <button class="theme" onclick="toggleTheme()" title="Přepnout světlý / tmavý režim" data-i18n-title="theme.title"></button>
       <button class="lang" onclick="toggleLang()" title="Switch to English" data-i18n="lang.btn" data-i18n-title="lang.btnTitle">EN</button>
     </div>
@@ -216,6 +225,12 @@ function toggleTheme() { const t = document.documentElement.dataset.theme === "d
       <section class="card">
         <div class="card-head"><h2 data-i18n="sesCard.title">Herní sezení</h2></div>
         <table><thead><tr><th class="l" data-i18n="th.start">Začátek</th><th data-i18n="th.duration">Délka</th><th data-i18n="th.income">Příjmy</th><th data-i18n="th.expense">Výdaje</th><th data-i18n="th.net">Bilance</th><th>aUEC/h</th></tr></thead><tbody id="sessions"></tbody></table>
+      </section>
+      <section class="card goal" id="goalCard" hidden>
+        <div class="card-head"><h2 id="goalTitle">Cíl</h2><a class="hint" href="#" onclick="editGoal(); return false" data-i18n="goal.change">změnit</a></div>
+        <div class="goal-row"><div class="value" id="goalValue">–</div><div class="goal-pct" id="goalPct"></div></div>
+        <div class="bar"><div id="goalBar"></div></div>
+        <div class="sub" id="goalSub">–</div>
       </section>
     </div>
   </div>
@@ -338,6 +353,10 @@ function drawLine(d) {
     return x0;
   };
   const vals = pts.map(p => p[1]);
+  // cíl: do měřítka jen když není daleko nad křivkou (jinak by graf zplacatěl) – pak jen šipka nahoře
+  const gAmt = d.goal && d.goal.amount, vMin = Math.min(...vals), vMax = Math.max(...vals);
+  const goalIn = gAmt && gAmt >= vMin && gAmt - vMax <= Math.max(vMax - vMin, vMax * 0.1);
+  if (goalIn) vals.push(gAmt);
   const yt = niceTicks(Math.min(...vals), Math.max(...vals));
   const y0 = yt[0], y1 = yt[yt.length - 1];
   const X = t => m.l + toPlay(t) / (total || 1) * (W - m.l - m.r);
@@ -362,6 +381,15 @@ function drawLine(d) {
     el("text", {x: m.l + (W - m.l - m.r) * i / nx, y: H - 6, "text-anchor": i === 0 ? "start" : i === nx ? "end" : "middle"}, svg).textContent = span > 86400 ? dhm(t) : hm(t);
   }
   el("line", {x1: m.l, x2: W - m.r, y1: H - m.b, y2: H - m.b, stroke: "var(--axis)"}, svg);
+  if (gAmt) {
+    const gl = `🎯 ${d.goal.name ? d.goal.name + " · " : ""}${fmtShort(gAmt)}`;
+    if (goalIn) {
+      el("line", {x1: m.l, x2: W - m.r, y1: Y(gAmt), y2: Y(gAmt), stroke: "var(--good)", "stroke-dasharray": "6 4", "stroke-width": 1.5}, svg);
+      el("text", {x: W - m.r - 4, y: Y(gAmt) - 5, "text-anchor": "end", fill: "var(--good)"}, svg).textContent = gl;
+    } else if (gAmt > vMax) {
+      el("text", {x: W - m.r - 4, y: m.t + 12, "text-anchor": "end", fill: "var(--good)"}, svg).textContent = gl + " ↑";
+    }
+  }
   let path = "";
   pts.forEach((p, i) => { const x = X(p[0]), y = Y(p[1]); path += i === 0 ? `M${x},${y}` : `H${x}V${y}`; });
   el("path", {d: path, fill: "none", stroke: "var(--series)", "stroke-width": 2, "stroke-linejoin": "round"}, svg);
@@ -456,6 +484,43 @@ function drawTiles(d) {
   document.getElementById("deaths").textContent = fmt.format(c.deaths || 0);
   document.getElementById("combatSub").textContent = t("combat.total", {kills: fmt.format(c.kills_all || 0), deaths: fmt.format(c.deaths_all || 0)})
     + (c.downed ? t("combat.downed", {n: c.downed}) : "");
+  drawGoal(d, s);
+}
+
+// cíl: kolik zbývá a za jak dlouho při tempu aktuálního (nebo posledního) sezení
+const GOAL_MIN_S = 900;  // tempo až po 15 min hraní – na začátku sezení by odhad skákal
+function drawGoal(d, s) {
+  const g = d.goal, card = document.getElementById("goalCard");
+  card.hidden = !g;
+  if (!g) return;
+  document.getElementById("goalTitle").textContent = t("goal.label") + (g.name ? `: ${g.name}` : "") + ` · ${fmt.format(g.amount)} aUEC`;
+  const cur = d.current, left = cur == null ? null : g.amount - cur;
+  card.classList.toggle("done", left != null && left <= 0);
+  document.getElementById("goalBar").style.width = cur == null ? "0" : `${Math.max(0, Math.min(100, cur / g.amount * 100))}%`;
+  document.getElementById("goalPct").textContent = cur == null ? "" : `${Math.floor(Math.max(0, cur) / g.amount * 100)} %`;
+  const val = document.getElementById("goalValue"), sub = document.getElementById("goalSub");
+  if (left == null) { val.textContent = "–"; sub.textContent = "–"; return; }
+  if (left <= 0) { val.textContent = t("goal.done"); sub.textContent = t("goal.over", {v: fmt.format(-left)}); return; }
+  val.textContent = t("goal.left", {v: fmt.format(left)});
+  const secs = s ? s.end - s.start : 0;
+  const which = s && s.live ? t("goal.rateThis") : t("goal.rateLast");
+  if (!s || secs < GOAL_MIN_S) { sub.textContent = t("goal.measuring"); return; }
+  const rate = s.net / (secs / 3600);
+  if (rate <= 0) { sub.textContent = t("goal.noProgress", {which}); return; }
+  sub.textContent = t("goal.eta", {dur: dur(left / rate * 3600), rate: fmt.format(Math.round(rate)), which});
+}
+
+async function editGoal() {
+  const g = last && last.goal;
+  const name = prompt(t("goal.askName"), g ? g.name : "");
+  if (name === null) return;
+  const raw = prompt(t("goal.askAmount"), g ? String(g.amount) : "");
+  if (raw === null) return;
+  const amount = parseInt(raw.replace(/[\s .,]/g, ""), 10);
+  const body = raw.trim() === "" || amount === 0 ? {clear: true} : {name: name.trim(), amount};
+  if (!body.clear && !(amount > 0)) { alert(t("goal.bad")); return; }
+  await fetch("/api/goal", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  refresh();
 }
 
 function drawSectionTable(d) {
