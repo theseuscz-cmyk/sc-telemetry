@@ -24,8 +24,9 @@ MINING_SHOPS = ("refinery",)  # nákupy v obchodech rafinérií -> Těžba / raf
 EVENT_CATEGORY = {
     "tdd_buy": "tdd", "tdd_sell": "tdd", "vehicle_buy": "vehicle", "shop_buy": "shop",
     "shop_sell": "sell", "reward": "contract", "contract_done": "contract",
-    "claim": "service", "fuel_up": "service", "cm_up": "service", "asop": "service",
+    "claim": "service", "fuel_up": "service", "cm_up": "service", "asop": "service", "food": "shop",
 }
+FOOD_WINDOW_S, FOOD_MAX = 10, 2000  # stánek: platba do 10 s od jídla/pití v ruce, max. 2000 aUEC
 BUY_TYPES = {"shop_buy", "vehicle_buy", "tdd_buy"}
 CTA_CZ, CTA_REWARD = "VOLÁNÍ DO ZBRANĚ", 500  # kontrakt Call to Arms: 500 aUEC za zabitého kriminálníka
 SERVICE_LABEL = "Servis lodi (palivo / munice)"  # platba na plošině je jedna za palivo i munici dohromady
@@ -147,6 +148,10 @@ class Ledger:
             return name + (f" ×{qty:g}" if qty and qty > 1 else "")
         if typ == "reward":
             return "Odměna"
+        if typ == "food":  # Food_burrito_torp_01_ham_a -> Jídlo: burrito torp ham
+            kind, _, rest = item.partition("_")
+            words = [w for w in rest.split("_") if not w.isdigit() and len(w) > 1]
+            return ("Pití: " if kind == "Drink" else "Jídlo: ") + " ".join(words)
         if typ == "contract_done":
             return item
         return HINT_LABELS.get(typ, typ)
@@ -217,6 +222,15 @@ class Ledger:
                         (env, ts - CONTRACT_PAYOUT_S, ts + 10))
                     if c:
                         self._assign(tx_id, c, "contract", c[0]["item"], "log")
+                        continue
+
+                if diff < 0 and -diff <= FOOD_MAX and now - ts >= FINAL_AFTER_S:  # stánek s jídlem / pitím
+                    f = self._events(
+                        "SELECT id, ts, type, item, shop, kiosk, qty, amount FROM events WHERE env=? "
+                        "AND type='food' AND balance_id IS NULL AND ts BETWEEN ? AND ? ORDER BY ABS(ts - ?) LIMIT 1",
+                        (env, ts - FOOD_WINDOW_S, ts + FOOD_WINDOW_S, ts))
+                    if f:
+                        self._assign(tx_id, f, "shop", self.describe(f[0], names), "derived")
                         continue
 
                 if diff < 0 and now - ts >= FINAL_AFTER_S:  # odvození z telemetrie / claimu

@@ -11,6 +11,7 @@ Každá událost je dict:
     qty     – množství (u TDD v SCU)
     amount  – částka v aUEC (kladná), None u událostí bez částky
 """
+from i18n import T
 import calendar
 import logging
 import re
@@ -28,6 +29,9 @@ NOTIF = re.compile(r'Added notification "([^"\r\n]*)')  # text může pokračova
 CONTRACT = re.compile(r"^(KONTRAKT PŘIJAT|KONTRAKT DOKONČEN|KONTRAKT SELHAL|KONTRAKT ZRUŠEN|CONTRACT ACCEPTED|CONTRACT COMPLETE[D]?|"
                       r"CONTRACT FAILED|CONTRACT ABANDONED|CONTRACT WITHDRAWN):\s*(.*?)\s*:?\s*$", re.I)
 REWARD = re.compile(r"^(UDĚLENO|AWARDED|RECEIVED)\D*?([\d][\d  ,.]*)\s*aUEC", re.I)
+# v logu (cs, 11/2026) je aUEC v hlášení jen u odměn; anglický tvar zatím neověřen -> obecný záchyt kladné částky
+ANY_AUEC = re.compile(r"(?<![-−\d])(\d[\d  ,.]*)\s*aUEC", re.I)
+HAND = re.compile(r"Attachment\[[^,\]]+, ((?:Food|Drink)_[^,\]]+),")
 CORPSE = "CSCActorCorpseUtils::PopulateItemPortForItemRecoveryEntitlement"  # vlastní smrt (telemetrie DEAD nechodí)
 CLAIM = re.compile(r"New Insurance Claim Request - entitlementURN: (\S+?),")
 
@@ -93,6 +97,14 @@ def parse_line(line: str):
                     "kiosk": None, "qty": None, "amount": None}
         return None
 
+    if "<AttachmentReceived>" in line and "weapon_attach_hand_right" in line:
+        # stánek s jídlem/pitím se jako nákup neloguje – koupené se ale hned objeví v ruce (párování ±10 s)
+        m = HAND.search(line)
+        if m:
+            return {"ts": ts, "type": "food", "item": m.group(1), "shop": None, "kiosk": None,
+                    "qty": None, "amount": None}
+        return None
+
     if CORPSE in line and "Class(body_" in line:
         # při smrti hra zapíše blok řádků (jeden na každý předmět); tělo postavy je v každém bloku právě
         # jednou (68/68 smrtí v logu, undersuit jen 67/68) – dedupe_deaths() je jen pojistka
@@ -104,9 +116,9 @@ def parse_line(line: str):
         if not m:
             return None
         text = m.group(1).strip()
-        r = REWARD.match(text)
+        r = REWARD.match(text) or ANY_AUEC.search(text)  # jiný jazyk hry: jakékoli „N aUEC“ v hlášení
         if r:
-            amount = _num(r.group(2).replace(" ", "").replace(" ", ""))
+            amount = _num(r.group(r.lastindex).replace(" ", "").replace(" ", ""))
             if amount:
                 return {"ts": ts, "type": "reward", "item": "Odměna", "shop": None, "kiosk": None,
                         "qty": None, "amount": round(amount)}
@@ -133,7 +145,7 @@ LOG_SOURCES = {
     "death": ("Vlastní smrt", lambda l: "CSCActorCorpseUtils" in l and "body_" in l),
     "contract": ("Kontrakty", lambda l: "Added notification" in l and
                   re.search(r'"(KONTRAKT (PŘIJAT|DOKONČEN|SELHAL)|CONTRACT (ACCEPTED|COMPLETE|FAILED))', l, re.I)),
-    "reward": ("Odměny", lambda l: "Added notification" in l and re.search(r'"(UDĚLENO|AWARDED|RECEIVED)[^"]*aUEC', l, re.I)),
+    "reward": ("Odměny", lambda l: "Added notification" in l and re.search(r'"[^"]*\d\s*aUEC', l, re.I)),
 }
 
 
@@ -210,7 +222,7 @@ class LogWatcher(threading.Thread):
         for key, (label, _) in LOG_SOURCES.items():
             seen, ok = self.seen[key], self.parsed[key]
             status = "broken" if seen >= 2 and ok == 0 else "partial" if seen >= 3 and ok < seen * 0.5 else                      "ok" if seen else "unseen"
-            out.append({"key": key, "label": label, "seen": seen, "parsed": ok, "status": status})
+            out.append({"key": key, "label": T(f"src.{key}"), "seen": seen, "parsed": ok, "status": status})
         return {"file": str(self.path) if self.path else None, "lines": self.lines, "events": self.events,
                 "last_event": self.last_event, "sources": out}
 

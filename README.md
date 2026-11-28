@@ -1,146 +1,75 @@
-# SC Telemetry – aUEC bilance
+# SC Telemetry – aUEC balance tracker for Star Citizen
 
-> Fanouškovský projekt, bez vazby na Cloud Imperium Games. Star Citizen® je ochranná známka Cloud Imperium
-> Rights LLC. Aplikace jen čte data, která hra sama nabízí na tvém počítači – nic neposílá ven a do hry nezasahuje.
+🇬🇧 English · 🇨🇿 [Česky](README.cs.md)
 
-## Instalace
+> Fan project, not affiliated with Cloud Imperium Games. Star Citizen® is a trademark of Cloud Imperium
+> Rights LLC. The app only reads data the game itself offers on your PC – it sends nothing anywhere and
+> doesn't touch the game.
 
-1. Stáhni `SC-Telemetry-Setup-<verze>.exe` z [Releases](../../releases) a spusť ho.
-   Windows může ukázat „Systém Windows ochránil váš počítač“ (instalátor není podepsaný) →
-   **Další informace → Přesto spustit**. Práva správce nejsou potřeba.
-2. Nech zaškrtnuté **Zapnout telemetrii ve hře** (a podle chuti spouštění s Windows).
-3. **Úplně zavři RSI Launcher** (i z lišty u hodin) a spusť ho znovu. Bez toho hra telemetrii nezapne.
-4. Spusť hru. Ikona v liště zezelená. Graf otevřeš klikem na ikonu; máš-li druhý monitor, otevře se na něm
-   sám při startu hry (s jedním monitorem ne, aby nevyskočil přes hru).
+A small Windows tray app that tracks your **aUEC balance** from the game's local telemetry and works out
+**where the money came from and went** by reading `Game.log`:
 
-> ⚠️ **Aplikace stojí na telemetrii hry, kterou CIG oficiálně nedokumentuje.** Funguje na **LIVE**;
-> na **PTU** ani v nových verzích (např. **5.0**) funkčnost zaručená není – CIG ji při nasazení nové verze
-> může vypnout (PTU 5.0 ji má teď vypnutou). Bez telemetrie se nezapisuje zůstatek, a tím ani bilance,
-> sekce a TDD přehled; nasbíraná historie zůstává k prohlížení. Aplikace to pozná a ukáže
-> „hra běží, ale telemetrie je nedostupná“.
+- current balance, last hour, this / last play session (incl. aUEC/h); balance chart over play time only,
+  per hour and per session; tint by play style (Default / Profit / For Fun)
+- transactions sorted into sections – **TDD trading, vehicles, purchases, sales, contracts, upkeep**
+  (fuel / ammo, insurance, food stands), mining / refinery – anything unknown lands in *Unassigned*
+  and can be sorted by hand
+- **TDD overview**: trade runs (FIFO buy → sell, even weeks apart), margins per commodity, routes,
+  price history, unsold cargo with write-off for lost cargo
+- **combat**: NPC kills via the *Call to Arms* contract reward, own deaths, times downed
+- dark / light theme, **English / Czech** UI, opens on your second monitor when the game starts
+  (single monitor: click the tray icon)
 
-- Rozpoznání kontraktů a odměn je ověřené s **češtinou** ve hře; anglická hlášení jsou zatím jen odhad.
-- Nasbíraná data jsou v `%LOCALAPPDATA%\SC Telemetry`. Aktualizace na ně nesahá; při prvním spuštění nové
-  verze se databáze sama zazálohuje do podsložky `zalohy` (drží se poslední 3). Odinstalace se zeptá, jestli
-  data smazat – výchozí odpověď je Ne.
+## Install
 
-## Pro koho to je
+1. Download `SC-Telemetry-Setup-<version>.exe` from [Releases](../../releases) and run it.
+   Windows may say "Windows protected your PC" (the installer isn't code-signed) →
+   **More info → Run anyway**. No admin rights needed.
+2. Keep **Enable in-game telemetry** checked (and start with Windows if you like).
+3. **Fully quit the RSI Launcher** (including from the tray) and start it again – otherwise the game
+   won't enable telemetry.
+4. Start the game. The tray icon turns green; click it to open the charts.
 
-SC Telemetry dělám především pro sebe a podle toho, co potřebuji při vlastním hraní.
-Sdílím to proto, že to může být užitečné i někomu dalšímu. Nápady a hlášení chyb jsou
-vítané ([Issues](../../issues) nebo Discord), chyby se budu snažit opravit, ale nové funkce podle ohlasů
-nejsou zaručené – přibudou, když je budu chtít sám nebo když mi dají smysl.
+> ⚠️ **The app relies on the game's telemetry, which CIG does not officially document.** It works on
+> **LIVE**; on **PTU** and in new versions (e.g. **5.0**) it is not guaranteed – CIG may switch it off when
+> deploying a new version (PTU 5.0 has it off right now). Without telemetry no balance is recorded, so no
+> balance, sections or TDD stats either; your collected history stays viewable. The app detects this and
+> shows "game is running, but telemetry is unavailable".
 
-Kdo si to chce upravit podle sebe, může vzít zdrojáky – licence [MIT](LICENSE) to dovoluje
-(postup níže v části *Spuštění ze zdrojáků* a *Sestavení instalátoru*).
+- Game language: **English and Czech**. Contract accept / complete is verified in both; the English
+  format of the *Call to Arms* kill reward hasn't been seen yet (a generic "N aUEC" notification match is
+  in place). Other game languages: everything works except contracts / rewards, which end up in
+  *Unassigned*.
+- Your data lives in `%LOCALAPPDATA%\SC Telemetry`. Updates don't touch it; the first start of a new
+  version backs up the database into `zalohy` (last 3 kept). Uninstall asks whether to delete the data –
+  default is No.
 
----
+## Who is this for
 
-Lokální aplikace, která čte telemetrii Star Citizen (gRPC `127.0.0.1:2942`, služba
-`sc.game.telemetry.v1.GameTelemetryService`), ukládá změny zůstatku aUEC do SQLite
-a na `http://localhost:8765` ukazuje:
+I make SC Telemetry primarily for myself, based on what I need in my own play. I share it because it
+might be useful to someone else too. Ideas and bug reports are welcome ([Issues](../../issues)); I'll try to
+fix bugs, but new features based on feedback aren't guaranteed – they'll come when I want them myself or
+when they make sense to me.
 
-- aktuální zůstatek, bilanci za poslední hodinu a za aktuální / poslední herní sezení,
-- graf zůstatku v čase (jen doba, kdy hra běžela – pauzy mezi sezeními se stáhnou do přerušované čáry), bilanci po hodinách a po herních sezeních (včetně aUEC/h),
-- posledních 10 změn.
+If you want to change it your way, take the source – the [MIT](LICENSE) license allows it.
 
-Běží na pozadí s ikonou v liště (`tray.py`). Jakmile se hra připojí, otevře graf na vedlejším monitoru – jen pokud nějaký je; s jedním monitorem
-se otevírá jen klikem na ikonu (běžné okno, ne přes celou obrazovku).
+## Run from source / build
 
-## Jak se počítá bilance
-
-- **Herní sezení** = od připojení ke hře do odpojení. Opětovné připojení do 15 min (pád hry) pokračuje ve stejném sezení.
-- **Synchronizace**: první hodnota po připojení jen srovná zůstatek (např. když jsi hrál bez aplikace), do bilance se nepočítá.
-- **Wipe**: spadne-li zůstatek na ≤ 25 000 aUEC o víc než 50 000, stránka se zeptá „Byl to wipe?“.
-  Ano = nepočítá se do bilance, Ne = počítá se jako výdaj. Do potvrzení se nepočítá.
-- **LIVE / PTU / …** se pozná podle složky běžícího `StarCitizen.exe`; každé prostředí má vlastní historii.
-- Nová hodnota se uloží, až vydrží aspoň 2 s (ochrana proti krátkým chybným údajům ze hry).
-- Hodnota `uec_balance = 0` se ignoruje (menu, načítání).
-
-## Původ transakcí (sekce)
-
-Aplikace průběžně čte `Game.log` prostředí, ve kterém běží hra, a každou změnu zůstatku spáruje:
-
-- **fakticky z logu** (stejná částka v okně pár sekund): TDD (nákup/prodej komodit), Vozidla (dealeři),
-  Nákupy v obchodech (vč. jídla), Prodej v obchodech, Odměny; výplata kontraktu = první příjem do 5 min
-  po „KONTRAKT DOKONČEN“,
-- **odvozeně z telemetrie** (Provoz): stouplo palivo / přibyla protiopatření na zemi, pojistný claim,
-- ostatní zůstane **Nezařazené** – na stránce jde každou transakci ručně zařadit a popsat (✎).
-
-Komodity a TDD terminály jsou v logu jen jako ID – kliknutím na ně je pojmenuješ a jméno se zapamatuje.
-
-## TDD přehled (`/tdd`, odkaz nahoře na hlavní stránce)
-
-- **Suroviny**: nakoupeno / prodáno SCU, průměrné ceny, marže, zisk. Názvy komodit z `assets\commodities.json`
-  (Star Citizen Wiki API, podle GUID z logu).
-- **Obchodní cesty**: nákup → prodej stejné suroviny (FIFO), klidně i po týdnech (sklad). Prodej bez záznamu
-  o nákupu = „bez nákupu“ (těžba, rafinérie, sběr) – celá tržba je zisk. aUEC/h jen u cest do 12 h.
-- **Nevyprodaný náklad** čeká, dokud se neprodá. Ztracený náklad (smrt, sestřelení) ručně **odepiš** – jeho cena
-  se započte jako ztráta a s dalšími prodeji se už nepáruje. Odpis jde vrátit.
-- **Trasy** (odkud → kam) a **vývoj ceny** vybrané suroviny.
-- Terminály jsou v logu jen jako ID, které se mění se serverem – pojmenuješ je kliknutím (našeptává dřívější názvy).
-
-## Styl hry
-
-Default / Profit / For Fun – přepíná se na stránce nebo z menu ikony v liště a platí od okamžiku přepnutí.
-Graf zůstatku je podle něj podbarvený (Default bez barvy, Profit zeleně, For Fun modře).
-
-Prahy jsou na začátku `app.py` (`WIPE_MAX`, `WIPE_MIN_DROP`, `SESSION_MERGE_S`, `DEBOUNCE_S`).
-
-## Spuštění ze zdrojáků (vývoj)
-
-0. Python 3.12+: `python -m venv .venv` a `.venv\Scripts\pip install -r requirements.txt`.
-   Data se pak ukládají do `data\` vedle kódu (ne do `%LOCALAPPDATA%`).
-1. Jednou: `nainstalovat-autostart.ps1` (pravý klik → Spustit v PowerShellu). Přidá aplikaci do spuštění
-   s Windows, zapne telemetrii pro RSI Launcher a aplikaci spustí. Pak restartuj RSI Launcher.
-2. Hotovo – stačí zapnout hru. Ruční spuštění bez lišty: `start.bat`.
-
-Test bez hry: `start.bat --mock` (falešná data, ukládá se zvlášť do `data\mock.sqlite`).
-
-## Soubory
-
-- `app.py` – sběr z gRPC + webový server
-- `tray.py` – ikona v liště, okno na vedlejším monitoru
-- `logwatch.py` – čtení Game.log, `ledger.py` – párování a sekce
-- `web/index.html` – stránka s grafy
-- `mock_server.py` – falešná hra pro testování
-- `proto/` – schéma vytažené z `StarCitizen.exe`, `gen/` – z něj vygenerovaný kód
-- `dump_proto.py` – vytažení schématu z exe (po patchi spustit znovu, viz níže)
-- `paths.py` – kde jsou soubory aplikace a kde uživatelská data
-- `assets/commodities.json` – názvy komodit (Star Citizen Wiki API)
-- `data/auec.sqlite` – nasbíraná data (jen při běhu ze zdrojáků; nikdy se necommituje ani nebalí)
-
-## Sestavení instalátoru
-
-Potřeba: `.venv` s `requirements.txt` + `pip install pyinstaller`, [Inno Setup 6](https://jrsoftware.org/isinfo.php).
-Verze je v souboru `VERSION`.
+Python 3.12+:
 
 ```
-powershell -ExecutionPolicy Bypass -File build.ps1    # -> dist\SC-Telemetry-Setup-<verze>.exe
+python -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+.venv\Scripts\pythonw tray.py          # data goes to .\data next to the code
 ```
 
-## Po patchi hry
+Installer: `pip install pyinstaller`, [Inno Setup 6](https://jrsoftware.org/isinfo.php), then
+`powershell -ExecutionPolicy Bypass -File build.ps1` → `dist\SC-Telemetry-Setup-<version>.exe`.
+Version is in `VERSION`. Detailed technical notes (matching rules, schema checks after patches) are in the
+[Czech README](README.cs.md); code comments are in Czech too.
 
-API není oficiálně zdokumentované a může se změnit. Aplikace to hlídá sama:
+## Also by the author
 
-- **Telemetrie:** po připojení hry vytáhne schéma ze spuštěného `StarCitizen.exe` (≈1 s, výsledek se pamatuje
-  v datové složce (`schema_check.json`), znovu se počítá jen po patchi) a u každého používaného údaje porovná číslo pole a typ.
-  Přejmenovaný údaj funguje dál (jen informace). Chybějící nebo změněný údaj vypne **jen tu funkci**, která na něm
-  stojí – nápovědu tankování/protiopatření, případně zápis zůstatku (aby se do historie nedostaly nesmysly).
-- **Game.log:** pro každý zdroj (nákupy, vozidla, prodej, TDD, pojistka, kontrakty, odměny) počítá, kolik řádků
-  se objevilo a kolik se jich podařilo přečíst. Když se formát změní, ukáže varování – zůstatek se počítá dál, jen
-  změny z toho zdroje skončí v Nezařazených. Ukázka nepřečteného řádku se zapíše do `tray.log` v datové složce.
-- Varování se ukazují jako žlutý pruh na stránce a v tooltipu ikony; podrobnosti po najetí myší na stav připojení.
-
-Když něco nesedí, obnov schéma:
-
-```
-.venv\Scripts\python dump_proto.py "C:\Program Files\Roberts Space Industries\StarCitizen\LIVE\Bin64\StarCitizen.exe" proto
-.venv\Scripts\python -m grpc_tools.protoc -I proto --python_out=gen --grpc_python_out=gen proto/sc/game/telemetry/v1/api.proto proto/sc/game/telemetry/v1/types.proto
-```
-
-## Od stejného autora
-
-🧠 **[NeuronIdle: AI Tycoon](https://neuronidle.com/?utm_source=sc-telemetry&utm_medium=github&utm_campaign=cross-promo)** – idle tycoon, ve kterém trénuješ vlastní AI modely.
-Žádné dva nejsou stejné: nastavuj, optimalizuj, experimentuj, prodávej.
-Zdarma na [Google Play](https://play.google.com/store/apps/details?id=com.nuroidle&referrer=utm_source%3Dsc-telemetry%26utm_medium%3Dgithub%26utm_campaign%3Dcross-promo).
+🧠 **[NeuronIdle: AI Tycoon](https://neuronidle.com/?utm_source=sc-telemetry&utm_medium=github&utm_campaign=cross-promo)** – an idle tycoon where you train your own AI models.
+No two are ever the same: configure, optimize, experiment, sell.
+Free on [Google Play](https://play.google.com/store/apps/details?id=com.nuroidle&referrer=utm_source%3Dsc-telemetry%26utm_medium%3Dgithub%26utm_campaign%3Dcross-promo).

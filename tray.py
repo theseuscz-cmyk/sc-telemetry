@@ -24,6 +24,8 @@ import pystray  # noqa: E402
 from PIL import Image, ImageDraw  # noqa: E402
 
 import app  # noqa: E402
+import i18n  # noqa: E402
+from i18n import T  # noqa: E402
 
 
 def already_running(port: int) -> bool:
@@ -121,7 +123,8 @@ class Window:
 
 
 def fmt(v: int) -> str:
-    return f"{abs(v):,}".replace(",", " ")
+    s = f"{abs(v):,}"
+    return s if i18n.get_lang() == "en" else s.replace(",", " ")
 
 
 def signed(v: int) -> str:
@@ -159,18 +162,23 @@ def main():
     def is_mode(m):
         return lambda item: store.mode() == m
 
+    def toggle_lang(icon, item):
+        i18n.set_lang("en" if i18n.get_lang() == "cs" else "cs")
+        logging.info("jazyk: %s", i18n.get_lang())
+
     icon = pystray.Icon(
         "sc-telemetry",
         ICON_OFF,
-        "SC Telemetry – čekám na hru",
+        "SC Telemetry",
         menu=pystray.Menu(
-            pystray.MenuItem("Otevřít grafy", open_page, default=True),
+            pystray.MenuItem(lambda item: T("tray.open"), open_page, default=True),
             pystray.Menu.SEPARATOR,
-            *[pystray.MenuItem(label, set_mode(m), checked=is_mode(m), radio=True)
-              for m, label in (("default", "Styl hry: Default"), ("profit", "Styl hry: Profit"),
-                               ("fun", "Styl hry: For Fun"))],
+            *[pystray.MenuItem(lambda item, label=label: f"{T('tray.style')}: {label}", set_mode(m),
+                               checked=is_mode(m), radio=True)
+              for m, label in (("default", "Default"), ("profit", "Profit"), ("fun", "For Fun"))],
             pystray.Menu.SEPARATOR,
-            pystray.MenuItem("Ukončit", quit_app),
+            pystray.MenuItem(lambda item: T("tray.lang"), toggle_lang),
+            pystray.MenuItem(lambda item: T("tray.quit"), quit_app),
         ),
     )
 
@@ -182,19 +190,19 @@ def main():
                 snap = app.build_state(store, collector, None, 3600)
                 mode_label = {"default": "Default", "profit": "Profit", "fun": "For Fun"}[snap["mode"]]
                 gnt = snap.get("game_no_telemetry")
-                lines = [f"SC Telemetry · {snap['env']} · {mode_label}" + ("" if live else " – hra neběží" if not gnt else "")]
+                lines = [f"SC Telemetry · {snap['env']} · {mode_label}" + ("" if live or gnt else T("tray.not_running"))]
                 if gnt:
-                    lines.append(f"⚠ {gnt} běží, ale telemetrie je nedostupná")
+                    lines.append(T("tray.no_telemetry", env=gnt))
                 if snap["pending_wipes"]:
-                    lines.append("⚠ čeká na potvrzení wipe")
+                    lines.append(T("tray.wipe"))
                 if snap["diag"]["warnings"]:
-                    lines.append(f"⚠ po patchi něco nesedí ({len(snap['diag']['warnings'])}×) – viz stránka")
+                    lines.append(T("tray.diag", n=len(snap["diag"]["warnings"])))
                 if snap["delta_1h"] is not None:
                     w = snap["delta_1h_window_s"] or 3600
-                    label = "za hodinu" if w >= 3600 else f"za {max(1, round(w / 60))} min"
+                    label = T("tray.hour") if w >= 3600 else T("tray.minutes", n=max(1, round(w / 60)))
                     lines.append(f"{signed(snap['delta_1h'])} aUEC {label}")
                 if snap["current"] is not None:
-                    lines.append(f"Zůstatek: {fmt(snap['current'])} aUEC")
+                    lines.append(T("tray.balance", v=fmt(snap["current"])))
                 icon.title = "\n".join(lines)[:127]
                 icon.icon = ICON_ON if live else ICON_OFF
                 if live != last_status:

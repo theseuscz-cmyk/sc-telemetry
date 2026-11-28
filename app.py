@@ -27,6 +27,8 @@ from paths import DATA, RES as ROOT  # noqa: E402  (ROOT = soubory aplikace, DAT
 sys.path.insert(0, str(ROOT / "gen"))
 
 import grpc  # noqa: E402
+import i18n  # noqa: E402
+from i18n import T  # noqa: E402
 from sc.game.telemetry.v1 import api_pb2, api_pb2_grpc, types_pb2  # noqa: E402
 
 HOUR = 3600
@@ -451,7 +453,8 @@ def build_state(store: Store, collector: Collector, env: str | None, range_s: fl
     data = store.snapshot(env, range_s, live_sid)
     import ledger
     sess = next((s for s in data["sessions"] if s["live"]), data["sessions"][0] if data["sessions"] else None)
-    data["section_names"] = ledger.CATEGORIES
+    data["section_names"] = i18n.categories()
+    data["lang"] = i18n.get_lang()
     data["sections_session"] = store.ledger.sections(env, sess["start"]) if sess else {}
     data["sections_all"] = store.ledger.sections(env, 0)
     lg, rng = store.ledger, ((sess["start"], None if sess["live"] else sess["end"] + 60) if sess else None)
@@ -480,26 +483,25 @@ def diagnostics(collector: Collector, live_sess) -> dict:
     warnings, info = [], []
     sch = collector.schema if collector.live else None
     if sch:
-        for f in sch.get("features", {}).values():
+        for k, f in sch.get("features", {}).items():
             if f["status"] == "broken":
-                warnings.append(f"Telemetrie – {f['label']}: {'; '.join(f['issues'])}. Proto {f['effect']}.")
+                warnings.append(T("diag.feat_broken", label=T(f"feat.{k}"), issues="; ".join(f["issues"]),
+                                  effect=T(f"feat.{k}.effect")))
             elif f["status"] == "renamed":
-                info.append(f"Telemetrie – {f['label']}: {'; '.join(f['issues'])} (funguje dál).")
+                info.append(T("diag.feat_renamed", label=T(f"feat.{k}"), issues="; ".join(f["issues"])))
         if sch["status"] == "unknown" and collector.env_dir and "mock" not in str(collector.env_dir):
-            info.append(f"Schéma telemetrie nešlo ověřit ({sch.get('error')}).")
+            info.append(T("diag.schema_unknown", error=sch.get("error")))
     log = collector.logwatch.diag() if collector.logwatch else None
     if collector.live and collector.env_dir and log:
         if not log["file"] and not (Path(collector.env_dir) / "Game.log").exists():
-            warnings.append("Game.log nenalezen – původ změn se nepozná, všechno skončí v Nezařazených.")
+            warnings.append(T("diag.no_log"))
         for src in log["sources"]:
             if src["status"] == "broken":
-                warnings.append(f"Game.log – {src['label']}: formát řádků se změnil ({src['seen']}× nepřečteno). "
-                                "Tyto změny teď skončí v Nezařazených, zůstatek se počítá dál.")
+                warnings.append(T("diag.src_broken", label=src["label"], seen=src["seen"]))
             elif src["status"] == "partial":
-                warnings.append(f"Game.log – {src['label']}: přečteno jen {src['parsed']} z {src['seen']} řádků.")
+                warnings.append(T("diag.src_partial", label=src["label"], parsed=src["parsed"], seen=src["seen"]))
         if live_sess and live_sess.get("tx", 0) >= 8 and log["events"] == 0 and log["lines"] > 500:
-            warnings.append("Game.log: v tomto sezení se nepodařilo rozpoznat žádnou událost, "
-                            "i když se zůstatek mění – formát logu se mohl změnit.")
+            warnings.append(T("diag.no_events"))
     return {"warnings": warnings, "info": info, "schema": sch, "log": log}
 
 
@@ -522,6 +524,8 @@ def make_handler(store: Store, collector: Collector):
             path, _, query = self.path.partition("?")
             if path == "/":
                 self.send(200, page.read_bytes(), "text/html; charset=utf-8")
+            elif path == "/i18n.js":
+                self.send(200, (ROOT / "web" / "i18n.js").read_bytes(), "text/javascript; charset=utf-8")
             elif path == "/tdd":
                 self.send(200, (ROOT / "web" / "tdd.html").read_bytes(), "text/html; charset=utf-8")
             elif path == "/api/tdd":
@@ -533,7 +537,7 @@ def make_handler(store: Store, collector: Collector):
                 except ValueError:
                     since = 0
                 data = store.ledger.tdd(env, since)
-                data.update(env=env, envs=store.envs(), now=time.time(),
+                data.update(env=env, envs=store.envs(), now=time.time(), lang=i18n.get_lang(),
                             live_env=collector.env if collector.live else None)
                 self.send(200, json.dumps(data).encode(), "application/json")
             elif path == "/api/ledger":
@@ -546,6 +550,8 @@ def make_handler(store: Store, collector: Collector):
                 except ValueError:
                     since, limit, offset = 0, 25, 0
                 data = store.ledger.rows(env, p.get("section", "all"), since, limit, offset, p.get("q", ""))
+                for r in data["rows"]:
+                    r["label"] = i18n.localize_label(r["label"])
                 self.send(200, json.dumps(data).encode(), "application/json")
             elif path == "/api/state":
                 params = dict(p.split("=", 1) for p in query.split("&") if "=" in p)
@@ -559,6 +565,14 @@ def make_handler(store: Store, collector: Collector):
                 self.send(404, b"not found", "text/plain")
 
         def do_POST(self):
+            if self.path == "/api/lang":
+                try:
+                    body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    ok = i18n.set_lang(str(body["lang"]))
+                except Exception:  # noqa: BLE001
+                    ok = False
+                self.send(200 if ok else 400, json.dumps({"ok": ok}).encode(), "application/json")
+                return
             if self.path == "/api/mode":
                 try:
                     body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))

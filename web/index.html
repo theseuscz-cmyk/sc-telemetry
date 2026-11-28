@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>aUEC bilance – SC Telemetry</title>
+<title data-i18n="idx.pageTitle">aUEC bilance – SC Telemetry</title>
+<script src="/i18n.js"></script>
 <script>/* motiv: uložená volba, jinak tmavý (stránka běží vedle hry) */
 document.documentElement.dataset.theme = localStorage.getItem("theme") || "dark";
 function toggleTheme() { const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
@@ -37,9 +38,9 @@ function toggleTheme() { const t = document.documentElement.dataset.theme === "d
     --m-profit-bg: rgba(10,172,35,0.20); --m-fun-bg: rgba(51,140,237,0.20);
   }
   * { box-sizing: border-box; }
-  button.theme { font: inherit; font-size: 14px; line-height: 1; cursor: pointer; border: 1px solid var(--axis);
+  button.theme, button.lang { font: inherit; font-size: 14px; line-height: 1; cursor: pointer; border: 1px solid var(--axis);
                  border-radius: 8px; padding: 4px 8px; background: var(--surface); color: var(--ink); }
-  button.theme:hover { background: var(--grid); }
+  button.theme:hover, button.lang:hover { background: var(--grid); }
   :root[data-theme="dark"] button.theme::before { content: "☀"; }
   :root:not([data-theme="dark"]) button.theme::before { content: "☾"; }
   body { margin: 0; background: var(--page); color: var(--ink);
@@ -117,7 +118,7 @@ function toggleTheme() { const t = document.documentElement.dataset.theme === "d
   th.l, td.l { text-align: left; }
   th { color: var(--ink-2); font-weight: 500; font-size: 12px; }
   td .small { color: var(--ink-2); font-size: 12px; }
-  tr.live td:first-child::after { content: " ● hraje se"; color: #0aac23; font-size: 11px; }
+  tr.live td:first-child::after { content: " ● " attr(data-live); color: #0aac23; font-size: 11px; }
   tr.click { cursor: pointer; } tr.click:hover td { background: var(--page); }
   .tag { font-size: 11px; border: 1px solid var(--axis); border-radius: 6px; padding: 0 5px; color: var(--ink-2); white-space: nowrap; }
   .src { font-size: 10px; color: var(--ink-2); margin-left: 4px; }
@@ -137,18 +138,19 @@ function toggleTheme() { const t = document.documentElement.dataset.theme === "d
 <main>
   <header>
     <div class="title">
-      <h1>aUEC bilance</h1>
+      <h1 data-i18n="idx.h1">aUEC bilance</h1>
       <div class="seg" id="envs"></div>
       <div class="modes" id="modes">
-        <span class="lbl">Styl hry:</span>
+        <span class="lbl" data-i18n="mode.label">Styl hry:</span>
         <button data-m="default">Default</button>
         <button data-m="profit">Profit</button>
         <button data-m="fun">For Fun</button>
       </div>
-      <a class="navlink" href="/tdd">TDD přehled →</a>
-      <button class="theme" onclick="toggleTheme()" title="Přepnout světlý / tmavý režim"></button>
+      <a class="navlink" href="/tdd" data-i18n="idx.tddLink">TDD přehled →</a>
+      <button class="theme" onclick="toggleTheme()" title="Přepnout světlý / tmavý režim" data-i18n-title="theme.title"></button>
+      <button class="lang" onclick="toggleLang()" title="Switch to English" data-i18n="lang.btn" data-i18n-title="lang.btnTitle">EN</button>
     </div>
-    <div class="status"><span class="dot" id="dot"></span><span id="status">načítám…</span></div>
+    <div class="status"><span class="dot" id="dot"></span><span id="status" data-i18n="status.loading">načítám…</span></div>
   </header>
 
   <div id="banners"></div>
@@ -158,16 +160,16 @@ function toggleTheme() { const t = document.documentElement.dataset.theme === "d
       <section class="card" id="chartCard">
         <div class="card-head">
           <div class="seg" id="views">
-            <button data-v="line" aria-pressed="true">Zůstatek v čase</button>
-            <button data-v="hours">Po hodinách</button>
-            <button data-v="sessions">Po sezeních</button>
+            <button data-v="line" aria-pressed="true" data-i18n="view.line">Zůstatek v čase</button>
+            <button data-v="hours" data-i18n="view.hours">Po hodinách</button>
+            <button data-v="sessions" data-i18n="view.sessions">Po sezeních</button>
           </div>
-          <div class="seg" id="ranges" title="Herní čas – počítá se jen doba, kdy hra běžela">
+          <div class="seg" id="ranges" title="Herní čas – počítá se jen doba, kdy hra běžela" data-i18n-title="range.title">
             <button data-r="3600">1 h</button>
             <button data-r="21600" aria-pressed="true">6 h</button>
             <button data-r="86400">24 h</button>
             <button data-r="259200">72 h</button>
-            <button data-r="0">vše</button>
+            <button data-r="0" data-i18n="range.all">vše</button>
           </div>
         </div>
         <div class="chart"><svg id="chart" height="250"></svg><div class="tip" id="tip"></div></div>
@@ -180,77 +182,80 @@ function toggleTheme() { const t = document.documentElement.dataset.theme === "d
 
       <section class="card">
         <div class="card-head">
-          <h2>Historie změn</h2>
+          <h2 data-i18n="hist.title">Historie změn</h2>
           <div class="toolbar">
             <select id="period">
-              <option value="session">Toto / poslední sezení</option>
-              <option value="7d">Posledních 7 dní</option>
-              <option value="30d">Posledních 30 dní</option>
-              <option value="all" selected>Vše</option>
+              <option value="session" data-i18n="period.session">Toto / poslední sezení</option>
+              <option value="7d" data-i18n="period.7d">Posledních 7 dní</option>
+              <option value="30d" data-i18n="period.30d">Posledních 30 dní</option>
+              <option value="all" selected data-i18n="period.all">Vše</option>
             </select>
           </div>
         </div>
         <div class="seg" id="sections" style="margin-top:6px"></div>
         <table id="hist"></table>
-        <div class="pager"><span id="pinfo"></span><span><button class="btn" id="prev">← novější</button><button class="btn" id="next">starší →</button></span></div>
+        <div class="pager"><span id="pinfo"></span><span><button class="btn" id="prev" data-i18n="pager.newer">← novější</button><button class="btn" id="next" data-i18n="pager.older">starší →</button></span></div>
       </section>
     </div>
 
     <div class="col">
       <section class="tiles">
-        <div class="tile"><div class="label">Aktuální zůstatek</div><div class="value" id="cur">–</div><div class="sub" id="cursub">aUEC</div></div>
-        <div class="tile"><div class="label">Za poslední hodinu</div><div class="value" id="h1">–</div><div class="sub" id="h1sub">součet transakcí</div></div>
-        <div class="tile"><div class="label" id="seslabel">Toto sezení</div><div class="value" id="ses">–</div><div class="sub" id="sessub">–</div></div>
+        <div class="tile"><div class="label" data-i18n="tile.current">Aktuální zůstatek</div><div class="value" id="cur">–</div><div class="sub" id="cursub">aUEC</div></div>
+        <div class="tile"><div class="label" data-i18n="tile.lastHour">Za poslední hodinu</div><div class="value" id="h1">–</div><div class="sub" id="h1sub" data-i18n="tile.txSum">součet transakcí</div></div>
+        <div class="tile"><div class="label" id="seslabel" data-i18n="tile.thisSession">Toto sezení</div><div class="value" id="ses">–</div><div class="sub" id="sessub">–</div></div>
         <div class="tile" id="combatTile" hidden>
-          <div class="label" id="combatLabel">Boj · sezení</div>
-          <div class="value"><span title="Zabití NPC – orientačně: odměny 500 aUEC z kontraktu Volání do zbraně (platí jen za kriminálníky)">⚔ <span id="kills">0</span></span>
-            <span class="muted" style="margin-left:14px" title="Vlastní smrti (z Game.log)">☠ <span id="deaths">0</span></span></div>
+          <div class="label" id="combatLabel" data-i18n="combat.label">Boj · sezení</div>
+          <div class="value"><span title="Zabití NPC – orientačně: odměny 500 aUEC z kontraktu Volání do zbraně (platí jen za kriminálníky)" data-i18n-title="combat.killsTitle">⚔ <span id="kills">0</span></span>
+            <span class="muted" style="margin-left:14px" title="Vlastní smrti (z Game.log)" data-i18n-title="combat.deathsTitle">☠ <span id="deaths">0</span></span></div>
           <div class="sub" id="combatSub">–</div></div>
       </section>
       <section class="card">
-        <div class="card-head"><h2>Podle sekcí</h2><span class="hint">klikni pro historii sekce</span></div>
-        <table><thead><tr><th class="l">Sekce</th><th id="secColA">Toto sezení</th><th>Celkem příjmy</th><th>Celkem výdaje</th><th>Celkem bilance</th></tr></thead><tbody id="secTable"></tbody></table>
+        <div class="card-head"><h2 data-i18n="secCard.title">Podle sekcí</h2><span class="hint" data-i18n="secCard.hint">klikni pro historii sekce</span></div>
+        <table><thead><tr><th class="l" data-i18n="th.section">Sekce</th><th id="secColA" data-i18n="tile.thisSession">Toto sezení</th><th data-i18n="th.totalIncome">Celkem příjmy</th><th data-i18n="th.totalExpense">Celkem výdaje</th><th data-i18n="th.totalNet">Celkem bilance</th></tr></thead><tbody id="secTable"></tbody></table>
       </section>
       <section class="card">
-        <div class="card-head"><h2>Herní sezení</h2></div>
-        <table><thead><tr><th class="l">Začátek</th><th>Délka</th><th>Příjmy</th><th>Výdaje</th><th>Bilance</th><th>aUEC/h</th></tr></thead><tbody id="sessions"></tbody></table>
+        <div class="card-head"><h2 data-i18n="sesCard.title">Herní sezení</h2></div>
+        <table><thead><tr><th class="l" data-i18n="th.start">Začátek</th><th data-i18n="th.duration">Délka</th><th data-i18n="th.income">Příjmy</th><th data-i18n="th.expense">Výdaje</th><th data-i18n="th.net">Bilance</th><th>aUEC/h</th></tr></thead><tbody id="sessions"></tbody></table>
       </section>
     </div>
   </div>
 </main>
-<footer class="byline">SC Telemetry · fanouškovský projekt · od stejného autora: <a href="https://neuronidle.com/?utm_source=sc-telemetry&utm_medium=app&utm_campaign=cross-promo" target="_blank" rel="noopener">NeuronIdle: AI Tycoon</a> – idle hra, ve které trénuješ vlastní AI · <a href="https://play.google.com/store/apps/details?id=com.nuroidle&referrer=utm_source%3Dsc-telemetry%26utm_medium%3Dapp%26utm_campaign%3Dcross-promo" target="_blank" rel="noopener">zdarma na Google Play</a></footer>
+<footer class="byline">SC Telemetry · <span data-i18n="foot.fan">fanouškovský projekt</span> · <span data-i18n="foot.same">od stejného autora</span>: <a href="https://neuronidle.com/?utm_source=sc-telemetry&utm_medium=app&utm_campaign=cross-promo" target="_blank" rel="noopener">NeuronIdle: AI Tycoon</a> – <span data-i18n="foot.idle">idle hra, ve které trénuješ vlastní AI</span> · <a href="https://play.google.com/store/apps/details?id=com.nuroidle&referrer=utm_source%3Dsc-telemetry%26utm_medium%3Dapp%26utm_campaign%3Dcross-promo" target="_blank" rel="noopener" data-i18n="foot.free">zdarma na Google Play</a></footer>
 
 <script>
 const NS = "http://www.w3.org/2000/svg";
-const fmt = new Intl.NumberFormat("cs-CZ");
+const fmt = {format: v => numFmt().format(v)};  // locale podle LANG (i18n.js)
 const fmtShort = v => {
   const a = Math.abs(v);
-  if (a >= 1e6) return (v / 1e6).toLocaleString("cs-CZ", {maximumFractionDigits: 2}) + " M";
-  if (a >= 1e3) return (v / 1e3).toLocaleString("cs-CZ", {maximumFractionDigits: 1}) + " k";
+  if (a >= 1e6) return (v / 1e6).toLocaleString(locale(), {maximumFractionDigits: 2}) + " M";
+  if (a >= 1e3) return (v / 1e3).toLocaleString(locale(), {maximumFractionDigits: 1}) + " k";
   return fmt.format(v);
 };
 const signed = v => (v > 0 ? "+" : v < 0 ? "−" : "") + fmt.format(Math.abs(v));
 const cls = v => v > 0 ? "up" : v < 0 ? "down" : "";
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
-const hm = ts => new Date(ts * 1000).toLocaleTimeString("cs-CZ", {hour: "2-digit", minute: "2-digit"});
-const dhm = ts => new Date(ts * 1000).toLocaleString("cs-CZ", {day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit"});
-const hms = ts => new Date(ts * 1000).toLocaleTimeString("cs-CZ");
-const dayShort = ts => new Date(ts * 1000).toLocaleDateString("cs-CZ", {day: "numeric", month: "numeric"});
-const dayLong = ts => new Date(ts * 1000).toLocaleDateString("cs-CZ", {weekday: "short", day: "numeric", month: "numeric"});
-const dur = s => { const m = Math.round(s / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`; };
+const hm = ts => new Date(ts * 1000).toLocaleTimeString(locale(), {hour: "2-digit", minute: "2-digit"});
+const dhm = ts => new Date(ts * 1000).toLocaleString(locale(), {day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit"});
+const hms = ts => new Date(ts * 1000).toLocaleTimeString(locale());
+const dayShort = ts => new Date(ts * 1000).toLocaleDateString(locale(), {day: "numeric", month: "numeric"});
+const dayLong = ts => new Date(ts * 1000).toLocaleDateString(locale(), {weekday: "short", day: "numeric", month: "numeric"});
+const dur = s => { const m = Math.round(s / 60); return m < 60 ? `${m} ${t("unit.min")}` : `${Math.floor(m / 60)} ${t("unit.h")} ${String(m % 60).padStart(2, "0")} ${t("unit.min")}`; };
 const perHour = s => (s.end - s.start) >= 600 ? Math.round(s.net / ((s.end - s.start) / 3600)) : null;
 const el = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent && parent.appendChild(e); return e; };
 const post = (url, body) => fetch(url, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
 
-const SECTIONS = [["all", "Vše"], ["tdd", "TDD"], ["vehicle", "Vozidla"], ["shop", "Nákupy"], ["sell", "Prodej"],
-                  ["contract", "Kontrakty"], ["service", "Provoz"], ["mining", "Těžba / rafinérie"], ["other", "Jiné"],
-                  ["none", "Nezařazené"]];
-const CAT_NAME = Object.fromEntries(SECTIONS.filter(s => s[0] !== "all"));
+const SECTION_KEYS = ["all", "tdd", "vehicle", "shop", "sell", "contract", "service", "mining", "other", "none"];
+// názvy sekcí: od serveru (d.section_names, už lokalizované), jinak z překladové tabulky
+const secName = k => {
+  const sn = last && last.lang === LANG && last.section_names;
+  if (sn && sn[k]) return sn[k];
+  return SECTION_KEYS.includes(k) ? t("sec." + k) : k;
+};
 const MODE_BG = {profit: "var(--m-profit-bg)", fun: "var(--m-fun-bg)"};
 const MODE_NAME = {default: "Default", profit: "Profit", fun: "For Fun"};
 
 let range = 21600, env = null, view = "line", last = null;
-let section = "all", period = "all", offset = 0, editing = null;
+let section = "all", period = "all", offset = 0, editing = null, hist = null;
 const PAGE = 12;
 
 /* ---------------- ovládání ---------------- */
@@ -315,7 +320,7 @@ function drawLine(d) {
   svg.replaceChildren();
   const W = svg.clientWidth, H = +svg.getAttribute("height"), m = {l: 64, r: 12, t: 10, b: 26};
   const pts = d.series.slice();
-  if (!pts.length) { el("text", {x: W / 2, y: H / 2, "text-anchor": "middle"}, svg).textContent = "Zatím žádná data – spusť hru s telemetrií."; return; }
+  if (!pts.length) { el("text", {x: W / 2, y: H / 2, "text-anchor": "middle"}, svg).textContent = t("chart.noData"); return; }
   // osa X = jen čas, kdy hra běžela; pauzy mezi sezeními se stáhnou do přerušované čáry
   const segs = (d.online || []).filter(s => s[1] > s[0]);
   if (!segs.length) segs.push([range ? d.now - range : pts[0][0], d.now]);
@@ -414,21 +419,21 @@ const deltaB = v => `<b class="${cls(v)}">${signed(v)} aUEC</b>`;
 function drawBars(d) {
   const top = Math.floor(d.now / 3600) * 3600, first = top - 23 * 3600;
   const items = d.hourly.map(([start, v]) => ({i: (start - first) / 3600, v,
-    tip: `${deltaB(v)}<br>${hm(start)}–${hm(start + 3600)}${start === top ? " (probíhá)" : ""}`}));
+    tip: `${deltaB(v)}<br>${hm(start)}–${hm(start + 3600)}${start === top ? t("chart.inProgress") : ""}`}));
   const ticks = []; for (let i = 0; i < 24; i += 3) ticks.push({i, label: hm(first + i * 3600)});
-  drawColumns(items, 24, ticks, "Za posledních 24 h žádné transakce.");
+  drawColumns(items, 24, ticks, t("chart.noTx24h"));
 }
 
 function drawSessionBars(d) {
   const ss = d.sessions.slice().reverse();
   const items = ss.map((s, i) => {
     const ph = perHour(s);
-    return {i, v: s.net, tip: `${deltaB(s.net)}${s.live ? " · hraje se" : ""}<br>${dayLong(s.start)} ${hm(s.start)}–${hm(s.end)} (${dur(s.end - s.start)})`
+    return {i, v: s.net, tip: `${deltaB(s.net)}${s.live ? t("chart.playing") : ""}<br>${dayLong(s.start)} ${hm(s.start)}–${hm(s.end)} (${dur(s.end - s.start)})`
       + `<br><span class="up">+${fmt.format(s.income)}</span> / <span class="down">−${fmt.format(-s.expense)}</span>` + (ph != null ? ` · ${signed(ph)} aUEC/h` : "")};
   });
   const step = Math.max(1, Math.ceil(ss.length / 10));
   drawColumns(items, Math.max(ss.length, 12), ss.map((s, i) => ({i, label: dayShort(s.start)})).filter((_, i) => i % step === 0),
-              "Zatím žádné sezení.");
+              t("chart.noSessions"));
 }
 
 /* ---------------- dlaždice, sekce, sezení ---------------- */
@@ -437,30 +442,30 @@ function drawTiles(d) {
   document.getElementById("cursub").textContent = `aUEC · ${d.env}`;
   setDelta("h1", d.current == null ? null : d.delta_1h);
   document.getElementById("h1sub").textContent = d.delta_1h_window_s != null && d.delta_1h_window_s < 3600
-    ? `data teprve ${Math.max(1, Math.round(d.delta_1h_window_s / 60))} min` : "součet transakcí";
+    ? t("tile.dataOnly", {n: Math.max(1, Math.round(d.delta_1h_window_s / 60))}) : t("tile.txSum");
   const s = d.sessions.find(x => x.live) || d.sessions[0];
-  document.getElementById("seslabel").textContent = s && s.live ? "Toto sezení" : "Poslední sezení";
-  document.getElementById("secColA").textContent = s && s.live ? "Toto sezení" : "Poslední sezení";
+  document.getElementById("seslabel").textContent = s && s.live ? t("tile.thisSession") : t("tile.lastSession");
+  document.getElementById("secColA").textContent = s && s.live ? t("tile.thisSession") : t("tile.lastSession");
   setDelta("ses", s ? s.net : null);
-  document.getElementById("sessub").textContent = s ? (s.live ? `od ${hm(s.start)} · ${dur(s.end - s.start)}` : `${dayLong(s.start)} · ${dur(s.end - s.start)}`) : "–";
+  document.getElementById("sessub").textContent = s ? (s.live ? t("tile.since", {time: hm(s.start), dur: dur(s.end - s.start)}) : `${dayLong(s.start)} · ${dur(s.end - s.start)}`) : "–";
   const c = d.combat || {};
   document.getElementById("combatTile").hidden = !c.kills_all && !c.deaths_all && !c.downed_all && !c.cta_active;
-  document.getElementById("combatLabel").textContent = (s && s.live ? "Boj · toto sezení" : "Boj · poslední sezení")
-    + (c.cta_active ? " · Volání do zbraně" : "");
+  document.getElementById("combatLabel").textContent = (s && s.live ? t("combat.thisSession") : t("combat.lastSession"))
+    + (c.cta_active ? t("combat.cta") : "");
   document.getElementById("kills").textContent = fmt.format(c.kills || 0);
   document.getElementById("deaths").textContent = fmt.format(c.deaths || 0);
-  document.getElementById("combatSub").textContent = `celkem ⚔ ${fmt.format(c.kills_all || 0)} · ☠ ${fmt.format(c.deaths_all || 0)}`
-    + (c.downed ? ` · sražen ${c.downed}×` : "");
+  document.getElementById("combatSub").textContent = t("combat.total", {kills: fmt.format(c.kills_all || 0), deaths: fmt.format(c.deaths_all || 0)})
+    + (c.downed ? t("combat.downed", {n: c.downed}) : "");
 }
 
 function drawSectionTable(d) {
   const tb = document.getElementById("secTable");
-  const keys = SECTIONS.map(s => s[0]).filter(k => k !== "all" && (d.sections_all[k] || d.sections_session[k]));
-  if (!keys.length) { tb.innerHTML = `<tr><td class="l muted" colspan="5">Zatím žádné transakce</td></tr>`; return; }
+  const keys = SECTION_KEYS.filter(k => k !== "all" && (d.sections_all[k] || d.sections_session[k]));
+  if (!keys.length) { tb.innerHTML = `<tr><td class="l muted" colspan="5">${t("secCard.empty")}</td></tr>`; return; }
   tb.replaceChildren(...keys.map(k => {
     const a = d.sections_all[k] || {income: 0, expense: 0, net: 0, count: 0}, s = d.sections_session[k];
     const tr = document.createElement("tr"); tr.className = "click"; tr.onclick = () => setSection(k);
-    tr.innerHTML = `<td class="l">${CAT_NAME[k]}${k === "none" && d.unassigned ? `<span class="count">${d.unassigned}</span>` : ""}</td>`
+    tr.innerHTML = `<td class="l">${esc(secName(k))}${k === "none" && d.unassigned ? `<span class="count">${d.unassigned}</span>` : ""}</td>`
       + `<td class="${s ? cls(s.net) : ""}">${s ? signed(s.net) : "–"}</td>`
       + `<td class="up">${a.income ? "+" + fmt.format(a.income) : "–"}</td><td class="down">${a.expense ? "−" + fmt.format(-a.expense) : "–"}</td>`
       + `<td class="${cls(a.net)}">${signed(a.net)}</td>`;
@@ -471,11 +476,11 @@ function drawSectionTable(d) {
 function drawSessionTable(d) {
   const tb = document.getElementById("sessions");
   const rows = d.sessions.slice(0, 7);
-  if (!rows.length) { tb.innerHTML = `<tr><td colspan="6" class="l muted">Zatím žádné sezení</td></tr>`; return; }
+  if (!rows.length) { tb.innerHTML = `<tr><td colspan="6" class="l muted">${t("sesCard.empty")}</td></tr>`; return; }
   tb.replaceChildren(...rows.map(s => {
     const tr = document.createElement("tr"); if (s.live) tr.className = "live";
     const ph = perHour(s);
-    tr.innerHTML = `<td class="l">${dayLong(s.start)} ${hm(s.start)}${s.wipe ? ' <span class="tag">wipe</span>' : ""}</td><td>${dur(s.end - s.start)}</td>`
+    tr.innerHTML = `<td class="l" data-live="${esc(t("ses.playingNow"))}">${dayLong(s.start)} ${hm(s.start)}${s.wipe ? ' <span class="tag">wipe</span>' : ""}</td><td>${dur(s.end - s.start)}</td>`
       + `<td class="up">${s.income ? "+" + fmt.format(s.income) : "–"}</td><td class="down">${s.expense ? "−" + fmt.format(-s.expense) : "–"}</td>`
       + `<td class="${cls(s.net)}">${signed(s.net)}</td><td class="${cls(ph)}">${ph == null ? "–" : signed(ph)}</td>`;
     return tr;
@@ -484,9 +489,9 @@ function drawSessionTable(d) {
 
 function drawSectionTabs() {
   const box = document.getElementById("sections");
-  box.replaceChildren(...SECTIONS.map(([k, name]) => {
+  box.replaceChildren(...SECTION_KEYS.map(k => {
     const b = document.createElement("button");
-    b.innerHTML = esc(name) + (k === "none" && last && last.unassigned ? `<span class="count">${last.unassigned}</span>` : "");
+    b.innerHTML = esc(secName(k)) + (k === "none" && last && last.unassigned ? `<span class="count">${last.unassigned}</span>` : "");
     b.setAttribute("aria-pressed", k === section); b.onclick = () => setSection(k);
     return b;
   }));
@@ -497,7 +502,7 @@ function drawEnvs(d) {
   document.getElementById("envs").replaceChildren(...list.map(e => {
     const b = document.createElement("button"); b.dataset.env = e; b.textContent = e;
     b.setAttribute("aria-pressed", e === d.env);
-    if (e === d.live_env) { b.classList.add("live"); b.title = "Hra právě běží v tomto prostředí"; }
+    if (e === d.live_env) { b.classList.add("live"); b.title = t("env.liveTitle"); }
     return b;
   }));
 }
@@ -517,9 +522,9 @@ function drawBanners(d) {
   });
   document.getElementById("banners").replaceChildren(...diag, ...d.pending_wipes.map(([id, ts, v, diff, wenv]) => {
     const div = document.createElement("div"); div.className = "banner";
-    div.innerHTML = `<div class="msg">⚠ <b>${esc(wenv)}:</b> zůstatek spadl z <b>${fmt.format(v - diff)}</b> na <b>${fmt.format(v)} aUEC</b> (${dhm(ts)}). `
-      + `<b>Byl to wipe?</b> <span class="muted">Ano = nezapočítá se do bilance. Ne = počítá se jako výdaj.</span></div>`;
-    for (const [label, val] of [["Ano, wipe", true], ["Ne", false]]) {
+    div.innerHTML = `<div class="msg">⚠ <b>${esc(wenv)}:</b> ${t("wipe.drop", {from: fmt.format(v - diff), to: fmt.format(v), when: dhm(ts)})} `
+      + `<b>${t("wipe.question")}</b> <span class="muted">${t("wipe.explain")}</span></div>`;
+    for (const [label, val] of [[t("wipe.yes"), true], [t("wipe.no"), false]]) {
       const b = document.createElement("button"); b.textContent = label;
       b.onclick = async () => { await post("/api/wipe", {id, wipe: val}); refresh(); loadHistory(); };
       div.appendChild(b);
@@ -533,22 +538,18 @@ function drawStatus(d) {
   const fresh = d.last_frame && d.now - d.last_frame < 5;
   dot.className = "dot " + (fresh ? "ok" : d.status === "připojování" ? "wait" : "err");
   const gnt = !fresh && d.game_no_telemetry;
-  st.textContent = fresh ? `hra připojena (${d.live_env}) · živá data`
-    : gnt ? `⚠ hra běží (${gnt}), ale telemetrie je nedostupná` : "hra neběží · čekám na připojení";
+  st.textContent = fresh ? t("status.connected", {env: d.live_env})
+    : gnt ? t("status.noTelemetry", {env: gnt}) : t("status.notRunning");
   if (gnt) dot.className = "dot wait";
   const g = d.diag || {}, sch = g.schema, log = g.log;
   const tip = [];
-  if (gnt) tip.push("Hra běží, ale neposílá telemetrii – zůstatek ani bilance se teď nezapisují.",
-    "Možné příčiny:",
-    "• PTU / nová verze hry: CIG telemetrii často vypne (např. PTU 5.0). Nedá se obejít – počkej na update.",
-    "• RSI Launcher nebyl po instalaci úplně zavřen a spuštěn znovu (proměnná GRPC_CLIENT_SERVER_ENABLED).",
-    "Nasbíraná historie zůstává k prohlížení.");
-  if (fresh && sch) tip.push(`Schéma telemetrie: ${{ok: "sedí", renamed: "sedí (něco přejmenováno)", broken: "NESEDÍ", unknown: "neověřeno"}[sch.status]}`);
-  if (fresh && log && log.file) tip.push(`Game.log: ${fmt.format(log.lines)} řádků, ${fmt.format(log.events)} rozpoznaných událostí`,
+  if (gnt) tip.push(t("status.tip.gnt1"), t("status.tip.gnt2"), t("status.tip.gnt3"), t("status.tip.gnt4"), t("status.tip.gnt5"));
+  if (fresh && sch) tip.push(t("status.tip.schema", {s: {ok: t("schema.ok"), renamed: t("schema.renamed"), broken: t("schema.broken"), unknown: t("schema.unknown")}[sch.status]}));
+  if (fresh && log && log.file) tip.push(t("status.tip.log", {lines: fmt.format(log.lines), events: fmt.format(log.events)}),
     ...log.sources.filter(s => s.seen).map(s => `  ${s.label}: ${s.parsed}/${s.seen}`));
   tip.push(...(g.info || []), ...(g.warnings || []).map(w => "⚠ " + w));
   st.parentElement.title = tip.join("\n");
-  if (fresh && g.warnings && g.warnings.length) st.textContent += ` · ⚠ ${g.warnings.length}× nesedí`;
+  if (fresh && g.warnings && g.warnings.length) st.textContent += t("status.mismatch", {n: g.warnings.length});
 }
 
 /* ---------------- historie ---------------- */
@@ -565,6 +566,7 @@ async function loadHistory() {
   const q = new URLSearchParams({section, since: periodSince(), limit: PAGE, offset});
   if (env || last) q.set("env", env || last.env);
   const data = await (await fetch(`/api/ledger?${q}`)).json();
+  hist = data;
   drawHistory(data);
 }
 
@@ -576,12 +578,12 @@ function evDetail(r) {
 }
 
 function catCell(r) {
-  if (r.kind === "sync") return `<span class="muted" title="První hodnota po připojení ke hře – nepočítá se do bilance">⟳ synchronizace</span>`;
+  if (r.kind === "sync") return `<span class="muted" title="${esc(t("cat.syncTitle"))}">${t("cat.sync")}</span>`;
   if (r.kind === "wipe") return `<span class="tag">wipe</span>`;
   if (r.kind.startsWith("wipe?")) return `<span class="tag" style="border-color:var(--warn-line)">wipe?</span>`;
-  if (!r.category) return `<span class="tag" style="border-color:var(--warn-line)">nezařazeno</span>`;
-  const src = {log: "z logu", derived: "odvozeno", manual: "ručně"}[r.source] || "";
-  return `<span class="tag">${CAT_NAME[r.category] || r.category}</span><span class="src">${src}</span>`;
+  if (!r.category) return `<span class="tag" style="border-color:var(--warn-line)">${t("cat.unassigned")}</span>`;
+  const src = {log: t("src.log"), derived: t("src.derived"), manual: t("src.manual")}[r.source] || "";
+  return `<span class="tag">${esc(secName(r.category))}</span><span class="src">${src}</span>`;
 }
 
 function tddCells(r) {
@@ -589,24 +591,24 @@ function tddCells(r) {
   if (!e) return `<td class="l" colspan="5">${esc(r.label || "")}</td>`;
   const name = e.name ? esc(e.name) : `<span class="muted">${esc(e.item.slice(0, 8))}…</span>`;
   const kiosk = e.kiosk_name ? esc(e.kiosk_name) : `<span class="muted">kiosk ${esc(e.kiosk || "?")}</span>`;
-  return `<td class="l"><span class="linkish" data-name="${esc(e.item)}" title="Pojmenovat komoditu">${name}</span></td>`
-    + `<td class="l">${e.type === "tdd_buy" ? "Nákup" : "Prodej"}</td><td>${e.qty ? fmt.format(e.qty) : "–"}</td>`
+  return `<td class="l"><span class="linkish" data-name="${esc(e.item)}" title="${esc(t("name.commodityTitle"))}">${name}</span></td>`
+    + `<td class="l">${e.type === "tdd_buy" ? t("type.buy") : t("type.sell")}</td><td>${e.qty ? fmt.format(e.qty) : "–"}</td>`
     + `<td>${e.qty ? fmt.format(Math.round(e.amount / e.qty)) : "–"}</td>`
-    + `<td class="l"><span class="linkish" data-name="kiosk:${esc(e.kiosk)}" title="Pojmenovat terminál">${kiosk}</span></td>`;
+    + `<td class="l"><span class="linkish" data-name="kiosk:${esc(e.kiosk)}" title="${esc(t("name.terminalTitle"))}">${kiosk}</span></td>`;
 }
 
 function drawHistory(data) {
-  const t = document.getElementById("hist");
+  const tbl = document.getElementById("hist");
   const tdd = section === "tdd";
   const head = tdd
-    ? `<tr><th class="l">Čas</th><th class="l">Komodita</th><th class="l">Typ</th><th>SCU</th><th>aUEC/SCU</th><th class="l">Terminál</th><th>Částka</th><th></th></tr>`
-    : `<tr><th class="l">Čas</th><th class="l">Popis</th><th class="l">Sekce</th><th>Částka</th><th>Zůstatek</th><th></th></tr>`;
+    ? `<tr><th class="l">${t("th.time")}</th><th class="l">${t("th.commodity")}</th><th class="l">${t("th.type")}</th><th>SCU</th><th>aUEC/SCU</th><th class="l">${t("th.terminal")}</th><th>${t("th.amount")}</th><th></th></tr>`
+    : `<tr><th class="l">${t("th.time")}</th><th class="l">${t("th.desc")}</th><th class="l">${t("th.section")}</th><th>${t("th.amount")}</th><th>${t("th.balance")}</th><th></th></tr>`;
   const ncol = tdd ? 8 : 6;
   let body = "";
-  if (!data.rows.length) body = `<tr><td class="l muted" colspan="${ncol}">V této sekci zatím nic není.</td></tr>`;
+  if (!data.rows.length) body = `<tr><td class="l muted" colspan="${ncol}">${t("hist.empty")}</td></tr>`;
   for (const r of data.rows) {
     const amount = `<td class="${r.kind === "tx" ? cls(r.diff) : "muted"}">${r.diff ? signed(r.diff) : "–"}</td>`;
-    const editBtn = r.kind === "tx" ? `<button class="btn" data-edit="${r.id}" title="Upravit">✎</button>` : "";
+    const editBtn = r.kind === "tx" ? `<button class="btn" data-edit="${r.id}" title="${esc(t("hist.edit"))}">✎</button>` : "";
     const note = r.note ? `<span class="small"> · 📝 ${esc(r.note)}</span>` : "";
     if (tdd) {
       body += `<tr><td class="l">${dhm(r.ts)}</td>${tddCells(r)}${amount}<td>${editBtn}</td></tr>`;
@@ -616,20 +618,20 @@ function drawHistory(data) {
     }
     if (editing === r.id) body += editRow(r, ncol);
   }
-  t.className = tdd ? "tdd" : "gen";
-  t.innerHTML = `<thead>${head}</thead><tbody>${body}</tbody>`;
+  tbl.className = tdd ? "tdd" : "gen";
+  tbl.innerHTML = `<thead>${head}</thead><tbody>${body}</tbody>`;
   const pages = Math.max(1, Math.ceil(data.total / PAGE)), page = Math.floor(offset / PAGE) + 1;
-  document.getElementById("pinfo").textContent = `${data.total} záznamů · strana ${page} / ${pages}`;
+  document.getElementById("pinfo").textContent = `${tn("hist.records", data.total)} · ${t("pager.page", {p: page, pages})}`;
   document.getElementById("prev").disabled = offset === 0;
   document.getElementById("next").disabled = offset + PAGE >= data.total;
 
-  t.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => { editing = +b.dataset.edit; drawHistory(data); });
-  t.querySelectorAll("[data-name]").forEach(s => s.onclick = async () => {
+  tbl.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => { editing = +b.dataset.edit; drawHistory(data); });
+  tbl.querySelectorAll("[data-name]").forEach(s => s.onclick = async () => {
     const key = s.dataset.name;
-    const name = prompt(key.startsWith("kiosk:") ? "Název terminálu (např. Lorville – Teasa):" : "Název komodity:", s.textContent.trim().replace(/…$/, ""));
+    const name = prompt(key.startsWith("kiosk:") ? t("prompt.terminal") : t("prompt.commodity"), s.textContent.trim().replace(/…$/, ""));
     if (name != null) { await post("/api/name", {key, name}); loadHistory(); }
   });
-  const f = t.querySelector("form");
+  const f = tbl.querySelector("form");
   if (f) {
     f.onsubmit = async ev => {
       ev.preventDefault();
@@ -643,15 +645,15 @@ function drawHistory(data) {
 }
 
 function editRow(r, ncol) {
-  const opts = [["auto", "Automaticky (z logu / odvodit)"], ...SECTIONS.filter(s => !["all", "none"].includes(s[0]))]
-    .map(([k, n]) => `<option value="${k}" ${r.category === k ? "selected" : ""}>${n}</option>`).join("");
+  const opts = [["auto", t("edit.auto")], ...SECTION_KEYS.filter(k => !["all", "none"].includes(k)).map(k => [k, secName(k)])]
+    .map(([k, n]) => `<option value="${k}" ${r.category === k ? "selected" : ""}>${esc(n)}</option>`).join("");
   return `<tr class="edit"><td colspan="${ncol}"><form>
       <b>${signed(r.diff)} aUEC</b>
       <select name="category">${opts}</select>
-      <input name="label" placeholder="Popis (např. Oprava lodi)" value="${esc(r.label || "")}">
-      <input name="note" placeholder="Poznámka" value="${esc(r.note || "")}">
-      <button class="btn" type="submit" style="border-color:var(--axis)">Uložit</button>
-      <button class="btn" type="button" data-cancel>Zrušit</button>
+      <input name="label" placeholder="${esc(t("edit.labelPh"))}" value="${esc(r.label || "")}">
+      <input name="note" placeholder="${esc(t("edit.notePh"))}" value="${esc(r.note || "")}">
+      <button class="btn" type="submit" style="border-color:var(--axis)">${t("edit.save")}</button>
+      <button class="btn" type="button" data-cancel>${t("edit.cancel")}</button>
     </form></td></tr>`;
 }
 
@@ -661,15 +663,26 @@ async function refresh() {
     const q = new URLSearchParams({range}); if (env) q.set("env", env);
     const d = await (await fetch(`/api/state?${q}`)).json();
     last = d;
-    drawEnvs(d); drawModes(d); drawBanners(d); drawStatus(d); drawTiles(d);
-    drawChart(d); drawSectionTable(d); drawSessionTable(d); drawSectionTabs();
+    const langChanged = syncLang(d.lang);  // změna jazyka z tray menu
+    render(d);
+    if (langChanged && hist && !editing) drawHistory(hist);
   } catch (e) {
-    document.getElementById("status").textContent = "aplikace neběží";
+    document.getElementById("status").textContent = t("status.appDown");
     document.getElementById("dot").className = "dot err";
   }
 }
+function render(d) {
+  drawEnvs(d); drawModes(d); drawBanners(d); drawStatus(d); drawTiles(d);
+  drawChart(d); drawSectionTable(d); drawSessionTable(d); drawSectionTabs();
+}
+/* volá i18n.js po přepnutí jazyka – překreslit z posledních dat */
+function onLangChange() {
+  if (last) render(last); else drawSectionTabs();
+  if (hist && !editing) { drawHistory(hist); loadHistory(); }  // popisky překládá server -> načíst znovu
+  window.dispatchEvent(new Event("resize"));
+}
 window.addEventListener("resize", () => last && drawChart(last));
-if (location.hash.slice(1) && SECTIONS.some(s => s[0] === location.hash.slice(1))) section = location.hash.slice(1);
+if (location.hash.slice(1) && SECTION_KEYS.includes(location.hash.slice(1))) section = location.hash.slice(1);
 refresh().then(loadHistory);
 setInterval(refresh, 2000);
 setInterval(loadHistory, 5000);
