@@ -141,6 +141,6 @@ Když něco nesedí, obnov schéma:
 
 ## Od stejného autora
 
-🧠 **[NeuronIdle: AI Tycoon](https://neuronidle.com/)** – idle tycoon, ve kterém trénuješ vlastní AI modely.
+🧠 **[NeuronIdle: AI Tycoon](https://neuronidle.com/?utm_source=sc-telemetry&utm_medium=github&utm_campaign=cross-promo)** – idle tycoon, ve kterém trénuješ vlastní AI modely.
 Žádné dva nejsou stejné: nastavuj, optimalizuj, experimentuj, prodávej.
-Zdarma na [Google Play](https://play.google.com/store/apps/details?id=com.nuroidle).
+Zdarma na [Google Play](https://play.google.com/store/apps/details?id=com.nuroidle&referrer=utm_source%3Dsc-telemetry%26utm_medium%3Dgithub%26utm_campaign%3Dcross-promo).
