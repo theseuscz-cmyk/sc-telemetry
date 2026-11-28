@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TDD přehled – SC Telemetry</title>
+<script>/* motiv: uložená volba, jinak tmavý (stránka běží vedle hry) */
+document.documentElement.dataset.theme = localStorage.getItem("theme") || "dark";
+function toggleTheme() { const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = t; localStorage.setItem("theme", t);
+  window.dispatchEvent(new Event("resize")); }
+</script>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f9; --surface: #ffffff;
+    --ink: #191919; --ink-2: #666666;
+    --grid: #e7e7e7; --axis: #c2c2c2;
+    --ring: rgba(11,11,11,0.10);
+    --buy: #257de0; --sell: #f47230;
+    --good: #006c10; --bad: #dc3c3d;
+    --m-profit: #0aac23; --m-fun: #257de0; --m-default: #8a8a8a;
+    --sel: rgba(37,125,224,0.08);
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface: #191919;
+    --ink: #efefef; --ink-2: #9c9c9c;
+    --grid: #303030; --axis: #474747;
+    --ring: rgba(255,255,255,0.10);
+    --buy: #338ced; --sell: #e76624;
+    --good: #53c556; --bad: #eb6263;
+    --m-fun: #338ced;
+    --sel: rgba(51,140,237,0.16);
+  }
+  * { box-sizing: border-box; }
+  button.theme { font: inherit; font-size: 14px; line-height: 1; cursor: pointer; border: 1px solid var(--axis);
+                 border-radius: 8px; padding: 4px 8px; background: var(--surface); color: var(--ink); }
+  button.theme:hover { background: var(--grid); }
+  :root[data-theme="dark"] button.theme::before { content: "☀"; }
+  :root:not([data-theme="dark"]) button.theme::before { content: "☾"; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1880px; margin: 0 auto; padding: 14px 20px 20px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  .title { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  h1 { font-size: 20px; margin: 0; font-weight: 600; }
+  a.back { color: var(--ink-2); text-decoration: none; font-size: 13px; border: 1px solid var(--axis); border-radius: 8px; padding: 3px 10px; }
+  a.back:hover { background: var(--grid); }
+  .seg { display: flex; gap: 4px; flex-wrap: wrap; }
+  .seg button, .btn { font: inherit; font-size: 13px; color: var(--ink-2); background: none; border: 1px solid transparent; border-radius: 8px; padding: 3px 10px; cursor: pointer; }
+  .seg button:hover, .btn:hover { background: var(--grid); }
+  .seg button[aria-pressed="true"] { color: var(--ink); border-color: var(--axis); font-weight: 600; }
+  .seg .live::after { content: " ●"; color: #0aac23; font-size: 10px; vertical-align: 2px; }
+  select { font: inherit; font-size: 13px; padding: 2px 6px; border-radius: 6px; border: 1px solid var(--axis); background: var(--surface); color: var(--ink); }
+  .chip { font-size: 13px; border-radius: 8px; padding: 3px 4px 3px 10px; background: var(--sel); border: 1px solid var(--buy); }
+  .chip button { font: inherit; border: 0; background: none; color: var(--ink-2); cursor: pointer; padding: 0 6px; }
+
+  .layout { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 12px; margin-top: 10px; align-items: start; }
+  .col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  @media (max-width: 1400px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+  .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  .tile, .card { background: var(--surface); border: 1px solid var(--ring); border-radius: 12px; }
+  .tile { padding: 10px 16px; }
+  .tile .label { color: var(--ink-2); font-size: 13px; }
+  .tile .value { font-size: 24px; white-space: nowrap; font-weight: 600; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; }
+  .tile .sub { color: var(--ink-2); font-size: 12px; }
+  .card { padding: 10px 16px; }
+  .card-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .card h2 { font-size: 15px; margin: 0; font-weight: 600; }
+  .hint { color: var(--ink-2); font-size: 12px; }
+  .up { color: var(--good); } .down { color: var(--bad); } .muted { color: var(--ink-2); }
+
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; margin-top: 6px; }
+  th, td { text-align: right; padding: 4px 8px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+  th.l, td.l { text-align: left; }
+  th { color: var(--ink-2); font-weight: 500; font-size: 12px; }
+  td.wrap { white-space: normal; }
+  tr.click { cursor: pointer; } tr.click:hover td { background: var(--page); }
+  tr.selected td { background: var(--sel); }
+  .tag { font-size: 11px; border: 1px solid var(--axis); border-radius: 6px; padding: 0 5px; color: var(--ink-2); }
+  .mdot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+  .linkish { cursor: pointer; border-bottom: 1px dashed var(--axis); }
+  input.term { font: inherit; font-size: 13px; padding: 1px 6px; border-radius: 6px; border: 1px solid var(--buy); background: var(--surface); color: var(--ink); width: 200px; }
+  .pager { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; color: var(--ink-2); font-size: 12px; }
+
+  .chart { position: relative; margin-top: 6px; }
+  svg { display: block; width: 100%; overflow: visible; }
+  svg text { fill: var(--ink-2); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .legend { display: flex; gap: 14px; color: var(--ink-2); font-size: 12px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; }
+  .tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--ring); box-shadow: 0 4px 14px rgba(0,0,0,.12);
+         border-radius: 8px; padding: 6px 10px; font-size: 12px; white-space: nowrap; display: none; z-index: 2; }
+  .empty { color: var(--ink-2); padding: 18px 0; text-align: center; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="title">
+      <a class="back" href="/">← Bilance</a>
+      <h1>TDD přehled</h1>
+      <div class="seg" id="envs"></div>
+      <select id="period">
+        <option value="7d">Posledních 7 dní</option>
+        <option value="30d">Posledních 30 dní</option>
+        <option value="90d">Posledních 90 dní</option>
+        <option value="all" selected>Vše</option>
+      </select>
+      <span id="filter"></span>
+      <button class="theme" onclick="toggleTheme()" title="Přepnout světlý / tmavý režim"></button>
+    </div>
+    <span class="hint">Obchody se počítají jen spárované se změnou zůstatku (skutečně proběhly). Cesty = nákup → prodej stejné suroviny (FIFO).</span>
+  </header>
+
+  <section class="tiles" style="margin-top:10px">
+    <div class="tile"><div class="label">Zisk z obchodování</div><div class="value" id="tProfit">–</div><div class="sub" id="tProfitSub">–</div></div>
+    <div class="tile"><div class="label">Prodáno</div><div class="value" id="tScu">–</div><div class="sub" id="tScuSub">–</div></div>
+    <div class="tile"><div class="label">Zisk na SCU (nakoupené zboží)</div><div class="value" id="tPerScu">–</div><div class="sub" id="tPerScuSub">–</div></div>
+    <div class="tile"><div class="label">Nejvýnosnější surovina</div><div class="value" id="tBest">–</div><div class="sub" id="tBestSub">–</div></div>
+  </section>
+
+  <div class="layout">
+    <div class="col">
+      <section class="card">
+        <div class="card-head"><h2>Suroviny</h2><span class="hint">klikni na surovinu = filtr cest a graf cen</span></div>
+        <table><thead><tr><th class="l">Surovina</th><th>Nakoupeno SCU</th><th>Ø nákup/SCU</th><th>Prodáno SCU</th><th>Ø prodej/SCU</th><th>Marže/SCU</th><th>Zisk</th><th>Obchodů</th><th>Naposledy</th></tr></thead>
+          <tbody id="com"></tbody></table>
+      </section>
+      <section class="card">
+        <div class="card-head"><h2>Obchodní cesty</h2><span class="hint">klikni na terminál = pojmenovat</span></div>
+        <table><thead><tr><th class="l">Prodej</th><th class="l">Surovina</th><th>SCU</th><th class="l">Odkud → kam</th><th>Náklad</th><th>Tržba</th><th>Zisk</th><th>Zisk/SCU</th><th>Délka</th><th>aUEC/h</th></tr></thead>
+          <tbody id="trips"></tbody></table>
+        <div class="pager"><span id="pinfo"></span><span><button class="btn" id="prev">← novější</button><button class="btn" id="next">starší →</button></span></div>
+      </section>
+    </div>
+    <div class="col">
+      <section class="card">
+        <div class="card-head"><h2 id="priceTitle">Vývoj ceny</h2>
+          <div class="legend"><span><i style="background:var(--buy)"></i>nákup / SCU</span><span><i style="background:var(--sell)"></i>prodej / SCU</span></div></div>
+        <div class="chart"><svg id="price" height="230"></svg><div class="tip" id="tip"></div></div>
+      </section>
+      <section class="card">
+        <div class="card-head"><h2>Trasy</h2><span class="hint">jen cesty s nákupem</span></div>
+        <table><thead><tr><th class="l">Odkud → kam</th><th>Cest</th><th>SCU</th><th>Zisk</th><th>Zisk/SCU</th><th>Ø délka</th></tr></thead><tbody id="routes"></tbody></table>
+      </section>
+      <section class="card">
+        <div class="card-head"><h2>Nevyprodaný náklad</h2><span class="hint">čeká na prodej (i ve skladu) · ztracený náklad odepiš</span></div>
+        <table><thead><tr><th class="l">Surovina</th><th>SCU</th><th>Náklad</th><th>Nakoupeno od</th><th></th></tr></thead><tbody id="open"></tbody></table>
+      </section>
+    </div>
+  </div>
+  <datalist id="terminals"></datalist>
+</main>
+
+<script>
+const NS = "http://www.w3.org/2000/svg";
+const fmt = new Intl.NumberFormat("cs-CZ");
+const fmtShort = v => { const a = Math.abs(v);
+  if (a >= 1e6) return (v / 1e6).toLocaleString("cs-CZ", {maximumFractionDigits: 2}) + " M";
+  if (a >= 1e3) return (v / 1e3).toLocaleString("cs-CZ", {maximumFractionDigits: 1}) + " k";
+  return fmt.format(Math.round(v)); };
+const n0 = v => v == null ? "–" : fmt.format(Math.round(v));
+const signed = v => (v > 0 ? "+" : v < 0 ? "−" : "") + fmt.format(Math.abs(Math.round(v)));
+const cls = v => v > 0 ? "up" : v < 0 ? "down" : "";
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const dhm = ts => new Date(ts * 1000).toLocaleString("cs-CZ", {day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit"});
+const dshort = ts => new Date(ts * 1000).toLocaleDateString("cs-CZ", {day: "numeric", month: "numeric"});
+const dur = s => { if (s == null) return "–"; const m = Math.round(s / 60);
+  if (m >= 2880) return `${Math.floor(m / 1440)} d ${Math.floor(m % 1440 / 60)} h`;
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} m`; };
+const el = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent && parent.appendChild(e); return e; };
+const post = (url, body) => fetch(url, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+const MODE_COLOR = {default: "var(--m-default)", profit: "var(--m-profit)", fun: "var(--m-fun)"};
+const MODE_NAME = {default: "Default", profit: "Profit", fun: "For Fun"};
+
+let env = new URLSearchParams(location.search).get("env"), period = "all", sel = null, data = null, offset = 0, naming = false;
+const PAGE = 10;
+
+document.getElementById("period").onchange = e => { period = e.target.value; offset = 0; load(); };
+document.getElementById("envs").onclick = e => { const b = e.target.closest("button"); if (b) { env = b.dataset.env; sel = null; offset = 0; load(); } };
+document.getElementById("prev").onclick = () => { offset = Math.max(0, offset - PAGE); draw(); };
+document.getElementById("next").onclick = () => { offset += PAGE; draw(); };
+
+function since() {
+  const now = Date.now() / 1000, d = {"7d": 7, "30d": 30, "90d": 90}[period];
+  return d ? now - d * 86400 : 0;
+}
+
+async function load() {
+  if (naming) return;
+  const q = new URLSearchParams({since: since()}); if (env) q.set("env", env);
+  data = await (await fetch(`/api/tdd?${q}`)).json();
+  env = data.env;
+  draw();
+}
+
+function select(guid) { sel = sel === guid ? null : guid; offset = 0; draw(); }
+
+function draw() {
+  const d = data;
+  document.getElementById("envs").replaceChildren(...(d.envs.length ? d.envs : [d.env]).map(e => {
+    const b = document.createElement("button"); b.dataset.env = e; b.textContent = e;
+    b.setAttribute("aria-pressed", e === d.env); if (e === d.live_env) b.classList.add("live"); return b;
+  }));
+  document.getElementById("terminals").innerHTML = d.terminals.map(t => `<option value="${esc(t)}">`).join("");
+  const selName = sel && (d.commodities.find(c => c.guid === sel) || {}).name;
+  document.getElementById("filter").innerHTML = sel ? `<span class="chip">${esc(selName || "?")}<button title="Zrušit filtr">×</button></span>` : "";
+  if (sel) document.querySelector("#filter button").onclick = () => select(sel);
+
+  drawTiles(d); drawCommodities(d); drawTrips(d); drawRoutes(d); drawOpen(d); drawPrices(d);
+}
+
+function drawTiles(d) {
+  const trips = d.trips.filter(t => !sel || t.guid === sel);
+  const lostCost = d.losses.filter(o => !sel || o.guid === sel).reduce((a, o) => a + o.cost, 0);
+  const profit = trips.reduce((a, t) => a + t.profit, 0) - lostCost;
+  const sold = trips.reduce((a, t) => a + t.qty, 0), revenue = trips.reduce((a, t) => a + t.revenue, 0);
+  const bought = trips.filter(t => t.bought_qty > 0);
+  const bq = bought.reduce((a, t) => a + t.bought_qty, 0);
+  const bp = bought.reduce((a, t) => a + t.profit * (t.bought_qty / t.qty), 0);
+  const unb = trips.reduce((a, t) => a + t.unbought_qty, 0);
+  const set = (id, v, c = "") => { const n = document.getElementById(id); n.innerHTML = v; n.className = "value " + c; };
+  set("tProfit", signed(profit), cls(profit));
+  document.getElementById("tProfitSub").innerHTML = `${trips.length} prodejů · tržba ${fmt.format(revenue)}`
+    + (lostCost ? ` · <span class="down" title="Ručně odepsaný ztracený náklad – započteno do zisku">odepsáno −${fmt.format(lostCost)}</span>` : "");
+  set("tScu", `${fmt.format(Math.round(sold))} SCU`);
+  document.getElementById("tScuSub").textContent = unb > 0 ? `z toho ${fmt.format(Math.round(unb))} SCU bez nákupu (těžba, sběr…)` : "vše z nakoupeného zboží";
+  set("tPerScu", bq ? signed(bp / bq) : "–", bq ? cls(bp) : "");
+  document.getElementById("tPerScuSub").textContent = bq ? `${fmt.format(Math.round(bq))} SCU nakoupeného zboží` : "zatím žádná cesta nákup → prodej";
+  const best = d.commodities.slice().sort((a, b) => b.profit - a.profit)[0];
+  set("tBest", best && best.profit > 0 ? esc(best.name) : "–");
+  document.getElementById("tBestSub").textContent = best && best.profit > 0 ? `zisk ${signed(best.profit)}` : "–";
+}
+
+function drawCommodities(d) {
+  const tb = document.getElementById("com");
+  if (!d.commodities.length) { tb.innerHTML = `<tr><td colspan="9" class="empty">Zatím žádné TDD obchody v tomto období.</td></tr>`; return; }
+  tb.replaceChildren(...d.commodities.map(c => {
+    const tr = document.createElement("tr"); tr.className = "click" + (c.guid === sel ? " selected" : ""); tr.onclick = () => select(c.guid);
+    const margin = c.avg_buy != null && c.avg_sell != null ? c.avg_sell - c.avg_buy : null;
+    tr.innerHTML = `<td class="l"><b>${esc(c.name)}</b></td><td>${c.buy_qty ? n0(c.buy_qty) : "–"}</td><td>${n0(c.avg_buy)}</td>`
+      + `<td>${c.sell_qty ? n0(c.sell_qty) : "–"}</td><td>${n0(c.avg_sell)}</td><td class="${margin == null ? "" : cls(margin)}">${margin == null ? "–" : signed(margin)}</td>`
+      + `<td class="${cls(c.profit)}" title="${c.lost ? "včetně odepsaného nákladu −" + fmt.format(c.lost) : ""}">${c.sell_qty || c.lost ? signed(c.profit) : "–"}${c.lost ? "*" : ""}</td><td>${c.trades}</td><td>${dhm(c.last)}</td>`;
+    return tr;
+  }));
+}
+
+function termSpan(kiosk, name) {
+  if (!kiosk) return esc(name || "?");
+  return `<span class="linkish" data-kiosk="${esc(kiosk)}" title="Pojmenovat terminál">${name ? esc(name) : `<span class="muted">kiosk ${esc(kiosk.slice(-5))}</span>`}</span>`;
+}
+
+function drawTrips(d) {
+  const all = d.trips.filter(t => !sel || t.guid === sel);
+  const rows = all.slice(offset, offset + PAGE);
+  const tb = document.getElementById("trips");
+  if (!rows.length) tb.innerHTML = `<tr><td colspan="10" class="empty">Žádné prodeje.</td></tr>`;
+  else tb.innerHTML = rows.map(t => {
+    const from = t.from_kiosks.length ? t.from_kiosks.map(k => termSpan(k.kiosk, k.name)).join(", ") : `<span class="tag" title="Prodané množství nemá záznam o nákupu – typicky vlastní těžba nebo sběr">bez nákupu</span>`;
+    const perScu = t.bought_qty ? t.profit / t.qty : null;
+    // aUEC/h jen u cest do 12 h – u delších (sklad, víc sezení) by zahrnovalo i čas mimo hru
+    const ph = t.duration && t.duration > 300 && t.duration <= 12 * 3600 ? t.profit / (t.duration / 3600) : null;
+    const part = t.unbought_qty > 0 && t.bought_qty > 0 ? ` <span class="tag" title="${n0(t.unbought_qty)} SCU bez záznamu o nákupu">část bez nákupu</span>` : "";
+    return `<tr><td class="l"><span class="mdot" style="background:${MODE_COLOR[t.mode]}" title="Styl hry: ${MODE_NAME[t.mode]}"></span>${dhm(t.ts)}</td>`
+      + `<td class="l">${esc(t.name)}</td><td>${n0(t.qty)}</td>`
+      + `<td class="l wrap">${from} → ${termSpan(t.to_kiosk, t.to.startsWith("kiosk ") ? null : t.to)}${part}</td>`
+      + `<td>${t.cost ? n0(t.cost) : "–"}</td><td>${n0(t.revenue)}</td><td class="${cls(t.profit)}">${signed(t.profit)}</td>`
+      + `<td class="${perScu == null ? "" : cls(perScu)}">${perScu == null ? "–" : signed(perScu)}</td><td>${dur(t.duration)}</td>`
+      + `<td class="${ph == null ? "" : cls(ph)}">${ph == null ? "–" : signed(ph)}</td></tr>`;
+  }).join("");
+  document.getElementById("pinfo").textContent = `${all.length} prodejů · strana ${Math.floor(offset / PAGE) + 1} / ${Math.max(1, Math.ceil(all.length / PAGE))}`;
+  document.getElementById("prev").disabled = offset === 0;
+  document.getElementById("next").disabled = offset + PAGE >= all.length;
+  tb.querySelectorAll("[data-kiosk]").forEach(s => s.onclick = () => nameTerminal(s));
+}
+
+function nameTerminal(span) {
+  naming = true;
+  const kiosk = span.dataset.kiosk, cur = span.textContent.startsWith("kiosk ") ? "" : span.textContent;
+  const inp = document.createElement("input");
+  inp.className = "term"; inp.setAttribute("list", "terminals"); inp.value = cur; inp.placeholder = "např. Lorville – Teasa";
+  span.replaceWith(inp); inp.focus();
+  const done = async save => {
+    if (!naming) return; naming = false;
+    if (save) await post("/api/name", {key: `kiosk:${kiosk}`, name: inp.value});
+    load();
+  };
+  inp.onkeydown = e => { if (e.key === "Enter") done(true); if (e.key === "Escape") done(false); };
+  inp.onblur = () => done(inp.value.trim() !== cur && inp.value.trim() !== "");
+}
+
+function drawRoutes(d) {
+  const rs = d.routes.filter(r => !sel || r.goods.includes((d.commodities.find(c => c.guid === sel) || {}).name));
+  const tb = document.getElementById("routes");
+  if (!rs.length) { tb.innerHTML = `<tr><td colspan="6" class="empty">Zatím žádná trasa nákup → prodej.</td></tr>`; return; }
+  tb.innerHTML = rs.slice(0, 8).map(r => `<tr><td class="l wrap">${esc(r.from)} → ${esc(r.to)}<div class="hint">${esc(r.goods.join(", "))}</div></td>`
+    + `<td>${r.trips}</td><td>${n0(r.qty)}</td><td class="${cls(r.profit)}">${signed(r.profit)}</td>`
+    + `<td class="${cls(r.profit)}">${r.qty ? signed(r.profit / r.qty) : "–"}</td><td>${dur(r.duration / r.trips)}</td></tr>`).join("");
+}
+
+function drawOpen(d) {
+  const tb = document.getElementById("open");
+  const rows = d.open.filter(o => !sel || o.guid === sel);
+  const losses = d.losses.filter(o => !sel || o.guid === sel).slice(0, 5);
+  let html = rows.length ? rows.map(o => `<tr><td class="l">${esc(o.name)}</td><td>${n0(o.qty)}</td><td>${n0(o.cost)}</td><td>${dhm(o.since)}</td>`
+      + `<td><button class="btn" data-wo="${esc(o.guid)}" data-name="${esc(o.name)}" data-qty="${o.qty}" title="Náklad jsi ztratil (smrt, sestřelení, pirát…) – zadáš kolik SCU, započte se jako ztráta">Odepsat</button></td></tr>`).join("")
+    : `<tr><td colspan="5" class="empty">Nic – všechno nakoupené je prodané.</td></tr>`;
+  if (losses.length) {
+    html += `<tr><td colspan="5" class="l hint" style="padding-top:10px">Odepsáno jako ztracené</td></tr>`
+      + losses.map(o => `<tr class="muted"><td class="l">${esc(o.name)}</td><td>${n0(o.qty)}</td><td class="down">−${n0(o.cost)}</td><td>${dhm(o.ts)}</td>`
+      + `<td><button class="btn" data-undo="${o.id}" title="Zrušit odpis">Vrátit</button></td></tr>`).join("");
+  }
+  tb.innerHTML = html;
+  tb.querySelectorAll("[data-wo]").forEach(b => b.onclick = async () => {
+    const max = +b.dataset.qty;
+    const ans = prompt(`Kolik SCU ${b.dataset.name} jsi ztratil? (neprodáno ${n0(max)} SCU)
+Nákupní cena se započte do TDD jako ztráta a s dalšími prodeji se už nespáruje.`, String(+max.toFixed(2)));
+    if (ans === null) return;
+    const q = parseFloat(ans.replace(/\s/g, "").replace(",", "."));
+    if (!(q > 0)) { alert("Zadej kladné číslo."); return; }
+    await post("/api/writeoff", {env: data.env, guid: b.dataset.wo, qty: q >= max ? null : q}); load();
+  });
+  tb.querySelectorAll("[data-undo]").forEach(b => b.onclick = async () => { await post("/api/writeoff", {undo: +b.dataset.undo}); load(); });
+}
+
+function drawPrices(d) {
+  const svg = document.getElementById("price"), tip = document.getElementById("tip");
+  svg.replaceChildren();
+  const W = svg.clientWidth, H = +svg.getAttribute("height"), m = {l: 56, r: 12, t: 12, b: 26};
+  const guid = sel || (d.commodities[0] || {}).guid;
+  const name = guid && (d.commodities.find(c => c.guid === guid) || {}).name;
+  document.getElementById("priceTitle").textContent = name ? `Vývoj ceny – ${name}` : "Vývoj ceny";
+  const pts = d.prices.filter(p => p.guid === guid);
+  if (!pts.length) { el("text", {x: W / 2, y: H / 2, "text-anchor": "middle"}, svg).textContent = "Vyber surovinu v tabulce."; return; }
+  let x0 = Math.min(...pts.map(p => p.ts)), x1 = Math.max(...pts.map(p => p.ts));
+  if (x1 - x0 < 3600) { x0 -= 1800; x1 += 1800; }
+  const vals = pts.map(p => p.unit), lo = Math.min(...vals), hi = Math.max(...vals);
+  const pad = (hi - lo) * 0.15 || hi * 0.1 || 1;
+  const y0 = Math.max(0, lo - pad), y1 = hi + pad;
+  const X = t => m.l + (t - x0) / (x1 - x0) * (W - m.l - m.r), Y = v => H - m.b - (v - y0) / (y1 - y0) * (H - m.t - m.b);
+  for (let i = 0; i <= 4; i++) {
+    const v = y0 + (y1 - y0) * i / 4;
+    el("line", {x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v), stroke: "var(--grid)"}, svg);
+    el("text", {x: m.l - 8, y: Y(v) + 4, "text-anchor": "end"}, svg).textContent = fmtShort(v);
+  }
+  for (let i = 0; i <= 4; i++) {
+    const t = x0 + (x1 - x0) * i / 4;
+    el("text", {x: X(t), y: H - 6, "text-anchor": i === 0 ? "start" : i === 4 ? "end" : "middle"}, svg).textContent = (x1 - x0) > 2 * 86400 ? dshort(t) : dhm(t);
+  }
+  for (const [type, color] of [["tdd_buy", "var(--buy)"], ["tdd_sell", "var(--sell)"]]) {
+    const s = pts.filter(p => p.type === type);
+    if (s.length > 1) el("path", {d: s.map((p, i) => `${i ? "L" : "M"}${X(p.ts)},${Y(p.unit)}`).join(""), fill: "none", stroke: color, "stroke-width": 2, "stroke-linejoin": "round", opacity: 0.85}, svg);
+    for (const p of s) {
+      const c = el("circle", {cx: X(p.ts), cy: Y(p.unit), r: 5, fill: color, stroke: "var(--surface)", "stroke-width": 2}, svg);
+      const hit = el("circle", {cx: X(p.ts), cy: Y(p.unit), r: 12, fill: "transparent"}, svg);
+      hit.onmouseenter = () => {
+        tip.innerHTML = `<b>${fmt.format(Math.round(p.unit))} aUEC / SCU</b><br>${type === "tdd_buy" ? "Nákup" : "Prodej"} · ${fmt.format(p.qty)} SCU<br>${dhm(p.ts)}${p.kiosk_name ? " · " + esc(p.kiosk_name) : ""}`;
+        tip.style.display = "block";
+        tip.style.left = Math.min(Math.max(X(p.ts) - tip.offsetWidth / 2, 0), W - tip.offsetWidth) + "px";
+        tip.style.top = (Y(p.unit) - tip.offsetHeight - 12) + "px";
+        c.setAttribute("r", 7);
+      };
+      hit.onmouseleave = () => { tip.style.display = "none"; c.setAttribute("r", 5); };
+    }
+  }
+}
+
+window.addEventListener("resize", () => data && drawPrices(data));
+load();
+setInterval(load, 10000);
+</script>
+</body>
+</html>

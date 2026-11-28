@@ -1,0 +1,4 @@
+grpcio>=1.85
+protobuf>=7.36
+pystray>=0.19
+pillow>=13.0

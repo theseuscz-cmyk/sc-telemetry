@@ -1,0 +1,215 @@
+"""SC Telemetry v liště u hodin.
+
+Běží na pozadí (spouštěj přes pythonw.exe, bez okna konzole):
+  - sbírá telemetrii, jakmile běží hra (jinak jen čeká),
+  - ikona: zelená = hra připojena, šedá = hra neběží,
+  - tooltip: hodinová bilance a zůstatek,
+  - klik na ikonu = otevře stránku s grafy.
+"""
+import logging
+import socket
+import sys
+import threading
+import time
+import webbrowser
+from pathlib import Path
+
+from paths import DATA  # noqa: E402
+
+LOG = DATA / "tray.log"
+LOG.parent.mkdir(parents=True, exist_ok=True)
+logging.basicConfig(filename=LOG, level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+
+import pystray  # noqa: E402
+from PIL import Image, ImageDraw  # noqa: E402
+
+import app  # noqa: E402
+
+
+def already_running(port: int) -> bool:
+    with socket.socket() as s:
+        s.settimeout(0.5)
+        return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+def make_icon(color: str) -> Image.Image:
+    img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.ellipse((2, 2, 62, 62), fill=color)
+    # jednoduché „¤“ – kruh se čtyřmi paprsky jako symbol měny
+    d.ellipse((20, 20, 44, 44), outline="white", width=5)
+    for seg in ((14, 14, 22, 22), (50, 14, 42, 22), (14, 50, 22, 42), (50, 50, 42, 42)):
+        d.line(seg, fill="white", width=5)
+    return img
+
+
+ICON_ON = make_icon("#0aac23")
+ICON_OFF = make_icon("#8a8a8a")
+
+
+EDGE_PATHS = [
+    Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
+    Path(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"),
+]
+
+
+def work_areas():
+    """Seznam monitorů: (left, top, right, bottom, je_hlavní) – pracovní plocha bez hlavního panelu."""
+    import ctypes
+    import ctypes.wintypes as w
+
+    class MONITORINFO(ctypes.Structure):
+        _fields_ = [("cbSize", w.DWORD), ("rcMonitor", w.RECT), ("rcWork", w.RECT), ("dwFlags", w.DWORD)]
+
+    mons = []
+    proc = ctypes.WINFUNCTYPE(ctypes.c_int, w.HMONITOR, w.HDC, ctypes.POINTER(w.RECT), w.LPARAM)
+
+    def cb(h, _dc, _r, _l):
+        mi = MONITORINFO()
+        mi.cbSize = ctypes.sizeof(MONITORINFO)
+        ctypes.windll.user32.GetMonitorInfoW(h, ctypes.byref(mi))
+        a = mi.rcWork
+        mons.append((a.left, a.top, a.right, a.bottom, bool(mi.dwFlags & 1)))
+        return 1
+
+    ctypes.windll.user32.SetProcessDPIAware()
+    ctypes.windll.user32.EnumDisplayMonitors(None, None, proc(cb), 0)
+    return mons
+
+
+class Window:
+    """Okno s grafy (Edge v režimu aplikace) na vedlejším monitoru."""
+
+    def __init__(self, url: str):
+        self.url, self.proc = url, None
+
+    def is_open(self) -> bool:
+        return self.proc is not None and self.proc.poll() is None
+
+    def open(self, auto: bool = False):
+        """auto = otevírá se samo při startu hry: jen když je vedlejší monitor, jinak by okno vyskočilo přes hru."""
+        if self.is_open():
+            return
+        mons = work_areas() or [(0, 0, 1280, 800, True)]
+        second = next((m for m in mons if not m[4]), None)
+        if auto and not second:
+            logging.info("jen jeden monitor – graf se neotevírá sám (klik na ikonu v liště)")
+            return
+        edge = next((p for p in EDGE_PATHS if p.exists()), None)
+        if not edge:
+            webbrowser.open(self.url)
+            return
+        import subprocess
+
+        if second:  # celý vedlejší monitor
+            l, t, r, b, _ = second
+        else:  # jediný monitor: běžné okno uprostřed, ne přes celou obrazovku
+            L, T, R, B, _ = mons[0]
+            ww, hh = min(1400, R - L), min(900, B - T)
+            l, t = L + (R - L - ww) // 2, T + (B - T - hh) // 2
+            r, b = l + ww, t + hh
+        self.proc = subprocess.Popen([
+            str(edge),
+            f"--app={self.url}",
+            f"--user-data-dir={DATA / 'edge-profile'}",  # vlastní profil = vlastní okno a pozice
+            f"--window-position={l},{t}",
+            f"--window-size={r - l},{b - t}",
+            "--no-first-run",
+            "--no-default-browser-check",
+        ])
+        logging.info("okno otevřeno: %s", (l, t, r, b))
+
+
+def fmt(v: int) -> str:
+    return f"{abs(v):,}".replace(",", " ")
+
+
+def signed(v: int) -> str:
+    return ("+" if v > 0 else "−" if v < 0 else "") + fmt(v)
+
+
+def main():
+    args = app.parse_args(sys.argv[1:])
+    url = f"http://localhost:{args.port}"
+
+    if already_running(args.port):
+        # druhé spuštění = jen otevřít stránku
+        webbrowser.open(url)
+        return
+
+    store, collector, srv = app.start_services(args)
+    logging.info("start: game=%s db=%s web=%s", args.game, args.db, url)
+
+    window = Window(url)
+
+    def open_page(icon=None, item=None):
+        window.open()
+
+    def quit_app(icon, item):
+        logging.info("konec")
+        icon.stop()
+        srv.shutdown()
+
+    def set_mode(m):
+        def handler(icon, item):
+            store.set_mode(m)
+            logging.info("styl hry: %s", m)
+        return handler
+
+    def is_mode(m):
+        return lambda item: store.mode() == m
+
+    icon = pystray.Icon(
+        "sc-telemetry",
+        ICON_OFF,
+        "SC Telemetry – čekám na hru",
+        menu=pystray.Menu(
+            pystray.MenuItem("Otevřít grafy", open_page, default=True),
+            pystray.Menu.SEPARATOR,
+            *[pystray.MenuItem(label, set_mode(m), checked=is_mode(m), radio=True)
+              for m, label in (("default", "Styl hry: Default"), ("profit", "Styl hry: Profit"),
+                               ("fun", "Styl hry: For Fun"))],
+            pystray.Menu.SEPARATOR,
+            pystray.MenuItem("Ukončit", quit_app),
+        ),
+    )
+
+    def updater():
+        last_status = None
+        while True:
+            try:
+                live = collector.live
+                snap = app.build_state(store, collector, None, 3600)
+                mode_label = {"default": "Default", "profit": "Profit", "fun": "For Fun"}[snap["mode"]]
+                lines = [f"SC Telemetry · {snap['env']} · {mode_label}" + ("" if live else " – hra neběží")]
+                if snap["pending_wipes"]:
+                    lines.append("⚠ čeká na potvrzení wipe")
+                if snap["diag"]["warnings"]:
+                    lines.append(f"⚠ po patchi něco nesedí ({len(snap['diag']['warnings'])}×) – viz stránka")
+                if snap["delta_1h"] is not None:
+                    w = snap["delta_1h_window_s"] or 3600
+                    label = "za hodinu" if w >= 3600 else f"za {max(1, round(w / 60))} min"
+                    lines.append(f"{signed(snap['delta_1h'])} aUEC {label}")
+                if snap["current"] is not None:
+                    lines.append(f"Zůstatek: {fmt(snap['current'])} aUEC")
+                icon.title = "\n".join(lines)[:127]
+                icon.icon = ICON_ON if live else ICON_OFF
+                if live != last_status:
+                    logging.info("hra %s", "připojena" if live else f"nepřipojena ({collector.status} {collector.error})")
+                    if live:
+                        window.open(auto=True)  # hra právě naběhla -> graf na druhý monitor (je-li)
+                    last_status = live
+            except Exception:  # noqa: BLE001
+                logging.exception("updater")
+            time.sleep(3)
+
+    threading.Thread(target=updater, daemon=True).start()
+    icon.run()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception:
+        logging.exception("pád")
+        raise

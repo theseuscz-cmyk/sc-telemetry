@@ -1,0 +1,8 @@
+# osobní data – nikdy do repozitáře
+data/
+# prostředí a sestavení
+.venv/
+__pycache__/
+*.pyc
+build/
+dist/

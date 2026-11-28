@@ -1,0 +1,38 @@
+# ToDo
+
+## Čeká na PTU 5.0 (až bude hratelné)
+- [ ] **Telemetrie na PTU nenaběhla** (2026-11-26): `PTU\user.cfg` má `server.game.telemetry.enabled = 1`, log ukazuje
+      `[User CFG] server.game.telemetry.enabled=true` i `GRPC_CLIENT_SERVER_ENABLED=true`, ale `No Star Engine services started`
+      a port 2942 neposlouchal (zatím jen menu/tvorba postavy). Ověřit po spawnu; v logu hledat registraci služby a 127.0.0.1:2942.
+      Další pokus: proměnná `SERVER_GAME_TELEMETRY_ENABLED=true` (název nalezen v exe).
+      Podle komunity (Reddit, zprostředkovaně přes ChatGPT, neověřeno) služba na PTU přestala fungovat ~24. 11. a hráči
+      čekají na opětovné zapnutí -> nejspíš vypnuto ze strany CIG, ne chyba u nás. Zkusit znovu s dalším PTU buildem
+      (aktuální 13284307).
+      2026-11-27 ověřeno: LIVE registruje službu už v menu (~8 s po startu, `Services configured: 1`), PTU na stejném
+      místě `No services configured` -> pokus jen do menu stačí. Seznam služeb přichází z ConfigService od CIG;
+      `grpc.server.enabled.services` v user.cfg hra nebere (není mezi Startup Settings), `grpc.client.server.enabled`
+      a `server.game.telemetry.enabled` přijme, ale nepomůže. `SERVER_GAME_TELEMETRY_ENABLED` = totéž co cvar.
+      Jiný port/výstup to není. Dál nezkoušet, jen čekat na nový build / zapnutí od CIG.
+- [ ] Projet PTU Game.log – mají řádky nákupů, prodejů, TDD a kontraktů stejný formát jako v 4.10?
+- [ ] Ověřit skutečné hodnoty telemetrie 5.0: jednotky rychlosti, chování rychlosti během kvantového skoku, podrobnost názvů míst.
+- [ ] **Cestovní deník:** navštívená místa (hierarchie polohy), kvantové skoky (cíl + délka z `remaining_distance_m`),
+      podsvětelný let (součet rychlost × čas, mimo kvantový skok), souhrny za sezení, propojení s TDD (trasa, zisk/km).
+- [ ] Automatické pojmenování TDD terminálů podle polohy.
+- [ ] Případně: sledovaný kontrakt z telemetrie (přesnější než párování z logu), stav hry (menu/načítání/ve hře).
+- Pozn.: telemetrie 5.0 posílá i jméno hráče – neukládat.
+
+## Sdílení s ostatními (2026-11-28: zájem z Discordu → instalátor + GitHub)
+- [x] Rozdělit cesty: soubory aplikace (web, gen, výchozí commodities.json) jen pro čtení vs. uživatelská data
+      (DB, edge-profile, tray.log, cache) v `%LOCALAPPDATA%\SC Telemetry\`; při běhu ze zdrojáků nechat `data/` vedle kódu.
+      Pod PyInstallerem brát prostředky ze `sys._MEIPASS`. Týká se: app.py (ROOT, --db), tray.py (LOG, edge-profile), ledger.py (commodities.json).
+- [x] Záložní otevření ve výchozím prohlížeči, když se Edge nenajde.
+- [x] `requirements.txt` + skript, který sestaví ZIP bez složky `data/` (žádná osobní data v balíčku).
+- [ ] ZIP verze: `nainstalovat.ps1` (venv, knihovny, telemetrie, autostart); vyžaduje Python 3.12+.
+- [x] Instalátor: PyInstaller + Inno Setup (autostart, env proměnná `GRPC_CLIENT_SERVER_ENABLED`, zástupce, odinstalace).
+      Počítat s varováním SmartScreen (nepodepsané) a možnými falešnými poplachy antiviru.
+- [ ] Ověřit anglická hlášení kontraktů/odměn (teď jen odhad), případně přepínání jazyka UI.
+- [x] Licence MIT a upozornění „fanouškovský projekt, bez vazby na CIG“.
+- [x] Publikováno na GitHub (theseuscz-cmyk/sc-telemetry – zdrojáky + instalátor ke stažení).
+
+## Odloženo na neurčito
+- Tlačítka pro ovládání dveří / skupin zbraní přes TriggerGameAction (5.0).

@@ -1,0 +1,638 @@
+"""SC Telemetry – sledování aUEC zůstatku s lokální webovou stránkou.
+
+Spuštění:
+    .venv\\Scripts\\python app.py            # připojí se ke hře na 127.0.0.1:2942
+    .venv\\Scripts\\python app.py --mock     # testovací režim bez hry (falešný gRPC server)
+
+Stránka: http://localhost:8765
+
+Typy záznamů v tabulce `balance.kind`:
+    tx         běžná změna zůstatku (nákup, prodej…) – počítá se do bilance
+    sync       první hodnota po připojení ke hře – jen srovná zůstatek, do bilance se nepočítá
+    wipe       potvrzený wipe – do bilance se nepočítá
+    wipe?tx    podezření na wipe, čeká na potvrzení (z běžné změny)
+    wipe?sync  podezření na wipe, čeká na potvrzení (ze synchronizace)
+"""
+import argparse
+import json
+import logging
+import sqlite3
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from paths import DATA, RES as ROOT  # noqa: E402  (ROOT = soubory aplikace, DATA = uživatelská data)
+sys.path.insert(0, str(ROOT / "gen"))
+
+import grpc  # noqa: E402
+from sc.game.telemetry.v1 import api_pb2, api_pb2_grpc, types_pb2  # noqa: E402
+
+HOUR = 3600
+MODES = ("default", "profit", "fun")  # styl hry: Default / Profit / For Fun
+WIPE_MAX = 25_000          # zůstatek po wipe ~ startovní kredit
+WIPE_MIN_DROP = 50_000     # a zároveň musel spadnout aspoň o tolik
+SESSION_MERGE_S = 15 * 60  # opětovné připojení do 15 min = stejné sezení (pád hry apod.)
+DEBOUNCE_S = 2.0           # nová hodnota se uloží, až vydrží aspoň takhle dlouho
+HEARTBEAT_S = 30           # jak často se prodlužuje konec běžícího sezení
+_GE = types_pb2.GameEvent
+# sražení na zem; smrt telemetrie spolehlivě neposílá (27.11. nepřišla) -> bere se z Game.log (logwatch.CORPSE)
+DEATH_EVENTS = {_GE.GAME_EVENT_TYPE_ACTOR_DOWNED: "downed"}
+
+
+# ---------------------------------------------------------------- prostředí hry
+def detect_env() -> tuple[str, str] | None:
+    """Najde běžící StarCitizen.exe a vrátí (název složky prostředí, cesta ke složce), např. ("LIVE", "C:/.../LIVE")."""
+    import ctypes
+    import ctypes.wintypes as w
+
+    k = ctypes.windll.kernel32
+
+    class PROCESSENTRY32W(ctypes.Structure):
+        _fields_ = [("dwSize", w.DWORD), ("cntUsage", w.DWORD), ("th32ProcessID", w.DWORD),
+                    ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", w.DWORD),
+                    ("cntThreads", w.DWORD), ("th32ParentProcessID", w.DWORD),
+                    ("pcPriClassBase", ctypes.c_long), ("dwFlags", w.DWORD),
+                    ("szExeFile", ctypes.c_wchar * 260)]
+
+    k.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
+    k.OpenProcess.restype = ctypes.c_void_p
+    snap = k.CreateToolhelp32Snapshot(2, 0)  # TH32CS_SNAPPROCESS
+    if not snap or snap == ctypes.c_void_p(-1).value:
+        return None
+    try:
+        pe = PROCESSENTRY32W()
+        pe.dwSize = ctypes.sizeof(pe)
+        ok = k.Process32FirstW(ctypes.c_void_p(snap), ctypes.byref(pe))
+        while ok:
+            if pe.szExeFile.lower() == "starcitizen.exe":
+                h = k.OpenProcess(0x1000, False, pe.th32ProcessID)  # PROCESS_QUERY_LIMITED_INFORMATION
+                if h:
+                    try:
+                        buf = ctypes.create_unicode_buffer(1024)
+                        size = w.DWORD(len(buf))
+                        if k.QueryFullProcessImageNameW(ctypes.c_void_p(h), 0, buf, ctypes.byref(size)):
+                            # ...\StarCitizen\LIVE\Bin64\StarCitizen.exe -> LIVE
+                            d = Path(buf.value).parent.parent
+                            return d.name.upper(), str(d)
+                    finally:
+                        k.CloseHandle(ctypes.c_void_p(h))
+            ok = k.Process32NextW(ctypes.c_void_p(snap), ctypes.byref(pe))
+    finally:
+        k.CloseHandle(ctypes.c_void_p(snap))
+    return None
+
+
+# ---------------------------------------------------------------- úložiště
+class Store:
+    def __init__(self, path: Path):
+        self.db = sqlite3.connect(path, check_same_thread=False)
+        self.lock = threading.RLock()
+        cols = [r[1] for r in self.db.execute("PRAGMA table_info(balance)")]
+        if cols and "kind" not in cols:  # stará verze databáze – odložit stranou
+            self.db.execute("ALTER TABLE balance RENAME TO balance_v1")
+        self.db.executescript("""
+            CREATE TABLE IF NOT EXISTS sessions (
+                id INTEGER PRIMARY KEY, env TEXT NOT NULL,
+                start_ts REAL NOT NULL, end_ts REAL NOT NULL,
+                start_value INTEGER NOT NULL, end_value INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS balance (
+                id INTEGER PRIMARY KEY, ts REAL NOT NULL, env TEXT NOT NULL, session_id INTEGER,
+                value INTEGER NOT NULL, diff INTEGER NOT NULL, kind TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS balance_env_ts ON balance(env, ts);
+            CREATE INDEX IF NOT EXISTS balance_session ON balance(session_id);
+            CREATE INDEX IF NOT EXISTS sessions_env ON sessions(env, start_ts);
+        """)
+        self.db.commit()
+        self.db.execute("CREATE TABLE IF NOT EXISTS modes (ts REAL NOT NULL, mode TEXT NOT NULL)")
+        self.db.commit()
+        import ledger
+        self.ledger = ledger.Ledger(self)
+
+    # -- styl hry (časová osa: od kdy platí který mód)
+    def mode(self) -> str:
+        r = self.db.execute("SELECT mode FROM modes ORDER BY ts DESC LIMIT 1").fetchone()
+        return r[0] if r else "default"
+
+    def set_mode(self, mode: str) -> bool:
+        if mode not in MODES:
+            return False
+        with self.lock:
+            if mode != self.mode():
+                self.db.execute("INSERT INTO modes VALUES (?, ?)", (time.time(), mode))
+                self.db.commit()
+        return True
+
+    def mode_spans(self, since: float, until: float):
+        """[[od, do, mód], ...] pro interval – na podbarvení grafu."""
+        rows = self.db.execute("SELECT ts, mode FROM modes ORDER BY ts").fetchall()
+        spans, cur_mode, cur_from = [], "default", since
+        for ts, mode in rows:
+            if ts <= since:
+                cur_mode = mode
+                continue
+            if ts >= until:
+                break
+            spans.append([cur_from, ts, cur_mode])
+            cur_mode, cur_from = mode, ts
+        spans.append([cur_from, until, cur_mode])
+        return [sp for sp in spans if sp[1] > sp[0]]
+
+    # -- zápis
+    def last_value(self, env: str):
+        r = self.db.execute(
+            "SELECT value FROM balance WHERE env=? ORDER BY ts DESC, id DESC LIMIT 1", (env,)
+        ).fetchone()
+        return r[0] if r else None
+
+    @staticmethod
+    def looks_like_wipe(prev, value) -> bool:
+        return prev is not None and value <= WIPE_MAX and prev - value >= WIPE_MIN_DROP
+
+    def _insert(self, ts, env, sid, value, diff, kind):
+        self.db.execute(
+            "INSERT INTO balance(ts, env, session_id, value, diff, kind) VALUES (?,?,?,?,?,?)",
+            (ts, env, sid, value, diff, kind),
+        )
+
+    def _touch(self, sid, ts, value=None):
+        self.db.execute(
+            "UPDATE sessions SET end_ts=MAX(end_ts, ?), end_value=COALESCE(?, end_value) WHERE id=?",
+            (ts, value, sid),
+        )
+
+    def begin_session(self, env: str, value: int, ts: float | None = None) -> int:
+        """První stabilní hodnota po připojení ke hře: založí (nebo naváže) sezení a uloží synchronizaci."""
+        ts = ts or time.time()
+        with self.lock:
+            last = self.db.execute(
+                "SELECT id, end_ts FROM sessions WHERE env=? ORDER BY end_ts DESC LIMIT 1", (env,)
+            ).fetchone()
+            if last and ts - last[1] <= SESSION_MERGE_S:
+                sid = last[0]
+            else:
+                sid = self.db.execute(
+                    "INSERT INTO sessions(env, start_ts, end_ts, start_value, end_value) VALUES (?,?,?,?,?)",
+                    (env, ts, ts, value, value),
+                ).lastrowid
+            prev = self.last_value(env)
+            if prev != value:
+                diff = value - prev if prev is not None else 0
+                self._insert(ts, env, sid, value, diff, "wipe?sync" if self.looks_like_wipe(prev, value) else "sync")
+            self._touch(sid, ts, value)
+            self.db.commit()
+            return sid
+
+    def record(self, env: str, sid: int, value: int, ts: float | None = None):
+        """Změna zůstatku během sezení."""
+        ts = ts or time.time()
+        with self.lock:
+            prev = self.last_value(env)
+            if prev != value:
+                if prev is None:
+                    kind, diff = "sync", 0
+                else:
+                    diff = value - prev
+                    kind = "wipe?tx" if self.looks_like_wipe(prev, value) else "tx"
+                self._insert(ts, env, sid, value, diff, kind)
+            self._touch(sid, ts, value)
+            self.db.commit()
+
+    def touch(self, sid: int, ts: float | None = None):
+        with self.lock:
+            self._touch(sid, ts or time.time())
+            self.db.commit()
+
+    def resolve_wipe(self, row_id: int, is_wipe: bool) -> bool:
+        with self.lock:
+            r = self.db.execute("SELECT kind FROM balance WHERE id=?", (row_id,)).fetchone()
+            if not r or not r[0].startswith("wipe?"):
+                return False
+            new = "wipe" if is_wipe else r[0].split("?", 1)[1]  # Ne -> zpět na tx / sync
+            self.db.execute("UPDATE balance SET kind=? WHERE id=?", (new, row_id))
+            self.db.commit()
+            return True
+
+    # -- čtení
+    def envs(self):
+        found = [r[0] for r in self.db.execute("SELECT DISTINCT env FROM balance")]
+        return sorted(found, key=lambda e: (e != "LIVE", e))  # LIVE vždy první
+
+    def snapshot(self, env: str, range_s: float | None, live_sid: int | None = None):
+        now = time.time()
+        with self.lock:
+            q = self.db.execute
+            cur = self.last_value(env)
+            first_ts = q("SELECT MIN(ts) FROM balance WHERE env=?", (env,)).fetchone()[0]
+
+            # bilance za poslední hodinu = součet skutečných transakcí (bez synchronizací a wipe)
+            delta_1h = window_s = None
+            if cur is not None:
+                delta_1h = q("SELECT COALESCE(SUM(diff), 0) FROM balance WHERE env=? AND kind='tx' AND ts > ?",
+                             (env, now - HOUR)).fetchone()[0]
+                window_s = min(HOUR, now - first_ts)
+
+            # průběh zůstatku pro graf – jen čas, kdy hra běžela (sezení); rozsah = herní čas
+            online = []
+            for sid_, a, b in q("SELECT id, start_ts, end_ts FROM sessions WHERE env=? ORDER BY start_ts DESC",
+                                (env,)):
+                b = now if sid_ == live_sid else b
+                if range_s:
+                    left = range_s - sum(y - x for x, y in online)
+                    if left <= 0:
+                        break
+                    a = max(a, b - left)
+                online.append([a, b])
+            online.reverse()
+            since = online[0][0] if range_s and online else (now - range_s if range_s else 0)
+            rows = q("SELECT ts, value FROM balance WHERE env=? AND ts >= ? ORDER BY ts, id",
+                     (env, since)).fetchall()
+            prev = q("SELECT ts, value FROM balance WHERE env=? AND ts < ? ORDER BY ts DESC, id DESC LIMIT 1",
+                     (env, since)).fetchone() if range_s else None
+            series = ([[since, prev[1]]] if prev else []) + [list(r) for r in rows]
+
+            # bilance po hodinách (posledních 24)
+            top = (int(now) // HOUR) * HOUR
+            hourly = [list(r) for r in q(
+                "SELECT CAST(ts / 3600 AS INTEGER) * 3600 AS h, SUM(diff) FROM balance "
+                "WHERE env=? AND kind='tx' AND ts >= ? GROUP BY h ORDER BY h",
+                (env, top - 23 * HOUR))]
+
+            # herní sezení (posledních 30)
+            sessions = [
+                {"id": r[0], "start": r[1], "end": r[2], "start_value": r[3], "end_value": r[4],
+                 "income": r[5], "expense": r[6], "net": r[5] + r[6], "tx": r[7], "wipe": bool(r[8]),
+                 "live": r[0] == live_sid}
+                for r in q("""
+                    SELECT s.id, s.start_ts, s.end_ts, s.start_value, s.end_value,
+                           COALESCE(SUM(CASE WHEN b.kind='tx' AND b.diff > 0 THEN b.diff END), 0),
+                           COALESCE(SUM(CASE WHEN b.kind='tx' AND b.diff < 0 THEN b.diff END), 0),
+                           COUNT(CASE WHEN b.kind='tx' THEN 1 END),
+                           MAX(CASE WHEN b.kind='wipe' THEN 1 ELSE 0 END)
+                    FROM sessions s LEFT JOIN balance b ON b.session_id = s.id
+                    WHERE s.env=? GROUP BY s.id ORDER BY s.start_ts DESC LIMIT 30""", (env,))
+            ]
+
+            recent = [list(r) for r in q(
+                "SELECT id, ts, value, diff, kind FROM balance WHERE env=? ORDER BY ts DESC, id DESC LIMIT 10",
+                (env,))]
+            pending = [list(r) for r in q(  # ze všech prostředí – ať ti neuteče wipe na PTU
+                "SELECT id, ts, value, diff, env FROM balance WHERE kind LIKE 'wipe?%' ORDER BY ts")]
+
+        return {
+            "now": now, "env": env, "current": cur,
+            "delta_1h": delta_1h, "delta_1h_window_s": window_s,
+            "series": series, "online": online, "since": since, "hourly": hourly, "sessions": sessions,
+            "recent": recent, "pending_wipes": pending,
+        }
+
+
+# ---------------------------------------------------------------- sběr z hry
+class Hints:
+    """Odvozené události z telemetrie: natankování a doplnění protiopatření (jen na zemi)."""
+
+    def __init__(self):
+        self.fuel = {}   # (loď, druh) -> poslední hodnota
+        self.cm = {}     # loď -> počet protiopatření
+        self.last = {}   # typ -> čas posledního hintu
+
+    def _emit(self, typ, now, item):
+        if now - self.last.get(typ, 0) < 20:
+            return []
+        self.last[typ] = now
+        return [{"ts": now, "type": typ, "item": item, "amount": None}]
+
+    def feed(self, resp, now, off=frozenset()):
+        """off = funkce, které kontrola schématu vypnula ("fuel", "cm")."""
+        out = []
+        if not resp.HasField("vehicle") or not resp.vehicle.HasField("state"):
+            return out
+        st = resp.vehicle.state
+        ship = st.name or st.class_name
+        landed = st.HasField("flight") and st.flight.state.is_landed
+        if st.HasField("flight") and "fuel" not in off:
+            ins = st.flight.instruments
+            try:  # 5.0: quantum_fuel je optional (loď bez QT ho neposílá); 4.10 schéma HasField nezná
+                has_qt = ins.HasField("quantum_fuel")
+            except ValueError:
+                has_qt = True
+            for kind, val in (("hydrogen", ins.hydrogen_fuel), ("quantum", ins.quantum_fuel if has_qt else None)):
+                if val is None:
+                    continue
+                prev = self.fuel.get((ship, kind))
+                self.fuel[(ship, kind)] = val
+                if landed and prev is not None and val > prev + max(0.01, abs(prev) * 0.02):
+                    out += self._emit("fuel_up", now, f"{kind} {ship}")
+        if resp.HasField("weapons") and "cm" not in off:
+            total = sum(c.amount for c in resp.weapons.countermeasures)
+            prev = self.cm.get(ship)
+            self.cm[ship] = total
+            if landed and prev is not None and total > prev:
+                out += self._emit("cm_up", now, ship)
+        return out
+
+
+class Collector(threading.Thread):
+    def __init__(self, store: Store, target: str, env_override: tuple[str, str] | None = None):
+        super().__init__(daemon=True)
+        self.store, self.target, self.env_override = store, target, env_override
+        self.env_dir = None  # složka prostředí (kvůli Game.log)
+        self.status = "odpojeno"
+        self.error = None
+        self.last_frame = None
+        self.env = None   # prostředí aktuálně připojené hry
+        self.sid = None   # id běžícího sezení
+        self.schema = None  # výsledek kontroly schématu (None = probíhá)
+        self.logwatch = None
+
+    def off(self) -> frozenset:
+        """Funkce, které nesedí se schématem hry -> vypnuté."""
+        feats = (self.schema or {}).get("features", {})
+        return frozenset(k for k, f in feats.items() if f["status"] == "broken")
+
+    def _check_schema(self, env_dir):
+        import schema_check
+        exe = Path(env_dir) / "Bin64" / "StarCitizen.exe" if env_dir else None
+        if exe is None:
+            self.schema = {"status": "unknown", "features": {}, "error": "neznámá složka hry"}
+            return
+        self.schema = schema_check.check_exe(exe, DATA / "schema_check.json")
+
+    @property
+    def live(self) -> bool:
+        return self.last_frame is not None and time.time() - self.last_frame < 5
+
+    def _stream(self):
+        committed = None   # poslední uložená hodnota v tomto připojení
+        pending = None     # (hodnota, od kdy) – čeká na ustálení
+        last_beat = 0.0
+        last_death = {}
+        with grpc.insecure_channel(self.target) as ch:
+            stub = api_pb2_grpc.GameTelemetryServiceStub(ch)
+            for resp in stub.TelemetryStream(api_pb2.TelemetryStreamRequest()):
+                now = time.time()
+                if self.status != "připojeno":
+                    self.status, self.error = "připojeno", None
+                    found = self.env_override or detect_env()
+                    self.env, self.env_dir = found if found else ("NEZNÁMÉ", None)
+                    hints = Hints()
+                    self.schema = None
+                    threading.Thread(target=self._check_schema, args=(self.env_dir,), daemon=True).start()
+                self.last_frame = now
+                if self.schema is None:  # kontrola schématu ještě běží (≈1 s) – počkat, ať nic nezapíšu naslepo
+                    continue
+                off = self.off()
+                for h in hints.feed(resp, now, off):
+                    self.store.ledger.add_events(self.env, [h])
+                if resp.HasField("events") and "deaths" not in off:
+                    for ev in resp.events.events:
+                        typ = DEATH_EVENTS.get(ev.type)
+                        # pojistka: kdyby hra stejnou událost posílala ve víc snímcích, počítá se jednou za 30 s
+                        if typ and now - last_death.get(typ, 0) > 30:
+                            last_death[typ] = now
+                            logging.info("telemetrie: %s", typ)
+                            self.store.ledger.add_events(self.env, [{"ts": now, "type": typ, "item": ""}])
+
+                if resp.HasField("actor") and resp.actor.HasField("state"):
+                    bal = resp.actor.state.uec_balance
+                    if bal > 0 and "balance" not in off:  # 0 = hra hodnotu zatím neposílá (menu, načítání)
+                        if pending is None or pending[0] != bal:
+                            pending = (bal, now)
+                        elif bal != committed and now - pending[1] >= DEBOUNCE_S:
+                            if self.sid is None:
+                                self.sid = self.store.begin_session(self.env, bal, pending[1])
+                            else:
+                                self.store.record(self.env, self.sid, bal, pending[1])
+                            committed = bal
+
+                if self.sid is not None and now - last_beat >= HEARTBEAT_S:
+                    self.store.touch(self.sid, now)
+                    last_beat = now
+
+    def run(self):
+        while True:
+            try:
+                self.status = "připojování"
+                self._stream()
+                self.status = "stream ukončen"
+            except grpc.RpcError as e:
+                self.status, self.error = "odpojeno", e.code().name
+            except Exception as e:  # noqa: BLE001
+                self.status, self.error = "chyba", repr(e)
+            if self.sid is not None and self.last_frame:
+                self.store.touch(self.sid, self.last_frame)
+            self.sid = None
+            time.sleep(5)
+
+
+def build_state(store: Store, collector: Collector, env: str | None, range_s: float | None):
+    envs = store.envs()
+    if collector.live and collector.env and collector.env not in envs:
+        envs.append(collector.env)
+    env = env or (collector.env if collector.live and collector.env else None) or (envs[0] if envs else "LIVE")
+    live_sid = collector.sid if collector.live and collector.env == env else None
+    data = store.snapshot(env, range_s, live_sid)
+    import ledger
+    sess = next((s for s in data["sessions"] if s["live"]), data["sessions"][0] if data["sessions"] else None)
+    data["section_names"] = ledger.CATEGORIES
+    data["sections_session"] = store.ledger.sections(env, sess["start"]) if sess else {}
+    data["sections_all"] = store.ledger.sections(env, 0)
+    lg, rng = store.ledger, ((sess["start"], None if sess["live"] else sess["end"] + 60) if sess else None)
+    k_all = lg.kills(env)
+    data["combat"] = {
+        "kills": lg.kills(env, *rng)["count"] if rng else 0, "kills_all": k_all["count"], "cta_active": k_all["active"],
+        "deaths": lg.count_events(env, "death", *rng) if rng else 0, "deaths_all": lg.count_events(env, "death"),
+        "downed": lg.count_events(env, "downed", *rng) if rng else 0, "downed_all": lg.count_events(env, "downed"),
+    }
+    data["unassigned"] = store.ledger.unassigned_count(env)
+    data["mode"] = store.mode()
+    first = data["series"][0][0] if data["series"] else data["now"]
+    data["mode_spans"] = store.mode_spans(data["since"] if range_s else first, data["now"])
+    data.update(envs=envs, live_env=collector.env if collector.live else None,
+                status=collector.status, error=collector.error, last_frame=collector.last_frame)
+    data["diag"] = diagnostics(collector, sess if collector.live and collector.env == env else None)
+    return data
+
+
+def diagnostics(collector: Collector, live_sess) -> dict:
+    """Sedí schéma telemetrie a formát Game.logu? Rozbitý zdroj = jen ta část nefunguje, zbytek běží dál."""
+    warnings, info = [], []
+    sch = collector.schema if collector.live else None
+    if sch:
+        for f in sch.get("features", {}).values():
+            if f["status"] == "broken":
+                warnings.append(f"Telemetrie – {f['label']}: {'; '.join(f['issues'])}. Proto {f['effect']}.")
+            elif f["status"] == "renamed":
+                info.append(f"Telemetrie – {f['label']}: {'; '.join(f['issues'])} (funguje dál).")
+        if sch["status"] == "unknown" and collector.env_dir and "mock" not in str(collector.env_dir):
+            info.append(f"Schéma telemetrie nešlo ověřit ({sch.get('error')}).")
+    log = collector.logwatch.diag() if collector.logwatch else None
+    if collector.live and collector.env_dir and log:
+        if not log["file"] and not (Path(collector.env_dir) / "Game.log").exists():
+            warnings.append("Game.log nenalezen – původ změn se nepozná, všechno skončí v Nezařazených.")
+        for src in log["sources"]:
+            if src["status"] == "broken":
+                warnings.append(f"Game.log – {src['label']}: formát řádků se změnil ({src['seen']}× nepřečteno). "
+                                "Tyto změny teď skončí v Nezařazených, zůstatek se počítá dál.")
+            elif src["status"] == "partial":
+                warnings.append(f"Game.log – {src['label']}: přečteno jen {src['parsed']} z {src['seen']} řádků.")
+        if live_sess and live_sess.get("tx", 0) >= 8 and log["events"] == 0 and log["lines"] > 500:
+            warnings.append("Game.log: v tomto sezení se nepodařilo rozpoznat žádnou událost, "
+                            "i když se zůstatek mění – formát logu se mohl změnit.")
+    return {"warnings": warnings, "info": info, "schema": sch, "log": log}
+
+
+# ---------------------------------------------------------------- web
+def make_handler(store: Store, collector: Collector):
+    page = ROOT / "web" / "index.html"
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def send(self, code, body: bytes, ctype):
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            path, _, query = self.path.partition("?")
+            if path == "/":
+                self.send(200, page.read_bytes(), "text/html; charset=utf-8")
+            elif path == "/tdd":
+                self.send(200, (ROOT / "web" / "tdd.html").read_bytes(), "text/html; charset=utf-8")
+            elif path == "/api/tdd":
+                from urllib.parse import parse_qs
+                p = {k: v[0] for k, v in parse_qs(query).items()}
+                env = p.get("env") or build_state(store, collector, None, HOUR)["env"]
+                try:
+                    since = float(p.get("since", 0))
+                except ValueError:
+                    since = 0
+                data = store.ledger.tdd(env, since)
+                data.update(env=env, envs=store.envs(), now=time.time(),
+                            live_env=collector.env if collector.live else None)
+                self.send(200, json.dumps(data).encode(), "application/json")
+            elif path == "/api/ledger":
+                from urllib.parse import parse_qs
+                p = {k: v[0] for k, v in parse_qs(query).items()}
+                env = p.get("env") or build_state(store, collector, None, HOUR)["env"]
+                try:
+                    since = float(p.get("since", 0))
+                    limit, offset = min(int(p.get("limit", 25)), 500), int(p.get("offset", 0))
+                except ValueError:
+                    since, limit, offset = 0, 25, 0
+                data = store.ledger.rows(env, p.get("section", "all"), since, limit, offset, p.get("q", ""))
+                self.send(200, json.dumps(data).encode(), "application/json")
+            elif path == "/api/state":
+                params = dict(p.split("=", 1) for p in query.split("&") if "=" in p)
+                try:
+                    rng = float(params.get("range", HOUR * 6)) or None
+                except ValueError:
+                    rng = HOUR * 6
+                data = build_state(store, collector, params.get("env") or None, rng)
+                self.send(200, json.dumps(data).encode(), "application/json")
+            else:
+                self.send(404, b"not found", "text/plain")
+
+        def do_POST(self):
+            if self.path == "/api/mode":
+                try:
+                    body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    ok = store.set_mode(str(body["mode"]))
+                except Exception:  # noqa: BLE001
+                    ok = False
+                self.send(200 if ok else 400, json.dumps({"ok": ok}).encode(), "application/json")
+                return
+            if self.path == "/api/writeoff":
+                try:
+                    body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    if body.get("undo"):
+                        store.ledger.undo_writeoff(int(body["undo"]))
+                    else:
+                        store.ledger.writeoff(str(body["env"]), str(body["guid"]), body.get("note"),
+                                             float(body["qty"]) if body.get("qty") is not None else None)
+                    ok = True
+                except Exception:  # noqa: BLE001
+                    ok = False
+                self.send(200 if ok else 400, json.dumps({"ok": ok}).encode(), "application/json")
+                return
+            if self.path in ("/api/tx", "/api/name"):
+                try:
+                    body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    if self.path == "/api/tx":
+                        ok = store.ledger.set_category(int(body["id"]), body.get("category"),
+                                                       body.get("label"), body.get("note"))
+                    else:
+                        store.ledger.set_name(str(body["key"]), str(body.get("name", "")))
+                        ok = True
+                except Exception:  # noqa: BLE001
+                    ok = False
+                self.send(200 if ok else 400, json.dumps({"ok": ok}).encode(), "application/json")
+                return
+            if self.path == "/api/wipe":
+                try:
+                    body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    ok = store.resolve_wipe(int(body["id"]), bool(body["wipe"]))
+                except Exception:  # noqa: BLE001
+                    ok = False
+                self.send(200 if ok else 400, json.dumps({"ok": ok}).encode(), "application/json")
+            else:
+                self.send(404, b"not found", "text/plain")
+
+    return Handler
+
+
+def parse_args(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--game", default="127.0.0.1:2942", help="adresa telemetrie hry")
+    ap.add_argument("--port", type=int, default=8765, help="port webové stránky")
+    ap.add_argument("--db", default=str(DATA / "auec.sqlite"))
+    ap.add_argument("--mock", action="store_true", help="testovací režim s falešnou hrou")
+    return ap.parse_args(argv)
+
+
+def start_services(args):
+    """Spustí sběr z hry a webový server na pozadí. Vrací (store, collector, server)."""
+    env_override = None
+    if args.mock:
+        import mock_server
+        args.game = mock_server.start()
+        env_override = ("LIVE", str(DATA / "mock-env"))
+        mock_server.LOG_DIR = Path(env_override[1])
+        if args.db == str(DATA / "auec.sqlite"):
+            args.db = str(DATA / "mock.sqlite")
+
+    Path(args.db).parent.mkdir(parents=True, exist_ok=True)
+    store = Store(Path(args.db))
+    if args.mock:
+        mock_server.seed(store)
+    collector = Collector(store, args.game, env_override)
+    collector.start()
+    import logwatch
+    collector.logwatch = logwatch.LogWatcher(store.ledger, collector)
+    collector.logwatch.start()
+
+    srv = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(store, collector))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return store, collector, srv
+
+
+def main():
+    args = parse_args()
+    store, collector, srv = start_services(args)
+    print(f"Telemetrie: {args.game}{'  (MOCK)' if args.mock else ''}")
+    print(f"Databáze:   {args.db}")
+    print(f"Stránka:    http://localhost:{args.port}   (Ctrl+C ukončí)")
+    try:
+        while True:
+            time.sleep(1)
+    except KeyboardInterrupt:
+        srv.shutdown()
+
+
+if __name__ == "__main__":
+    main()
