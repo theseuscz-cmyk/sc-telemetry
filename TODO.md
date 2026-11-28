@@ -30,7 +30,14 @@
 - [ ] ZIP verze: `nainstalovat.ps1` (venv, knihovny, telemetrie, autostart); vyžaduje Python 3.12+.
 - [x] Instalátor: PyInstaller + Inno Setup (autostart, env proměnná `GRPC_CLIENT_SERVER_ENABLED`, zástupce, odinstalace).
       Počítat s varováním SmartScreen (nepodepsané) a možnými falešnými poplachy antiviru.
-- [ ] Ověřit anglická hlášení kontraktů/odměn (teď jen odhad), případně přepínání jazyka UI.
+- [x] Přepínání jazyka UI (CZ/EN, 0.10.0). Anglická hlášení: Contract Accepted / Complete a „A Call to Arms“ ověřené.
+- [ ] Ověřit anglický tvar odměny za kill (Call to Arms) a selhání / zrušení kontraktu – zatím obecné „N aUEC“.
+- [ ] Aktualizace z aplikace (až bude víc instalací – zatím nehrotit):
+      kontrola GitHub Releases (i prerelease) při startu + 1× denně -> pruh na stránce + položka v menu ikony;
+      na klik stáhnout instalátor, ověřit SHA-256 (asset `digest` z API), spustit `/SILENT /SUPPRESSMSGBOXES`
+      (CloseApplications=force, UsePreviousTasks, [Run] znovu spustí aplikaci). Jen v nainstalované verzi (FROZEN).
+      Přepínač „Kontrolovat aktualizace“ (výchozí zapnuto) + v README poctivě: jediné spojení ven, GitHub vidí IP.
+      Test: zastavit dev aplikaci (port 8765), nainstalovat starší verzi, vydat novější, aktualizovat, uklidit.
 - [x] Licence MIT a upozornění „fanouškovský projekt, bez vazby na CIG“.
 - [x] Publikováno na GitHub (theseuscz-cmyk/sc-telemetry – zdrojáky + instalátor ke stažení).
 
