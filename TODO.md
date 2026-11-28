@@ -17,6 +17,13 @@
 - [ ] Ověřit skutečné hodnoty telemetrie 5.0: jednotky rychlosti, chování rychlosti během kvantového skoku, podrobnost názvů míst.
 - [ ] **Cestovní deník:** navštívená místa (hierarchie polohy), kvantové skoky (cíl + délka z `remaining_distance_m`),
       podsvětelný let (součet rychlost × čas, mimo kvantový skok), souhrny za sezení, propojení s TDD (trasa, zisk/km).
+      Měření na LIVE 4.10 (2026-11-28, Andromeda Area18 -> Lyria): rychlost je v m/s a sedí (SCM 190, zrychlení
+      ~50 m/s²); při změně referenčního rámce (výstup z atmosféry, začátek úseku skoku) skočí na 0. **Během kvantového
+      skoku je oříznutá na 1000 m/s** a vodík neubývá -> vzdálenost skoku z LIVE nejde. `quantum_fuel` je vždy 0,
+      `hydrogen_fuel` = podíl nádrže 0–1 (objem neznámý). Skoky v Game.log: `Local Route Guard - Server Rerouted
+      ... FinalStop=N` (úseky) a `Quantum Drive Arrived - Arrived at Final Destination`.
+      -> Rozhodnuto: vzdálenost / skoky / spotřebu řešit až s funkčním API 5.0, ne z polovičních dat na LIVE.
+      Navíc pak: čas v lodi / pěšky / v EVA (`actor.state.locomotion`), spotřeba vodíku v % nádrže.
 - [ ] Automatické pojmenování TDD terminálů podle polohy.
 - [ ] Případně: sledovaný kontrakt z telemetrie (přesnější než párování z logu), stav hry (menu/načítání/ve hře).
 - Pozn.: telemetrie 5.0 posílá i jméno hráče – neukládat.
