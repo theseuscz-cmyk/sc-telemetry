@@ -122,3 +122,7 @@ Když něco nesedí, obnov schéma:
 .venv\Scripts\python -m grpc_tools.protoc -I proto --python_out=gen --grpc_python_out=gen proto/sc/game/telemetry/v1/api.proto proto/sc/game/telemetry/v1/types.proto
 ```
 
+## Od stejného autora
+
+🧠 **[NeuronIdle](https://theseuscz-cmyk.github.io/)** – idle hra pro Android o trénování vlastní AI:
+vylepšuješ hardware a trénuješ vlastní modely.
