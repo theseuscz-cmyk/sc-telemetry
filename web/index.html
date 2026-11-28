@@ -236,9 +236,9 @@ function toggleTheme() { const t = document.documentElement.dataset.theme === "d
         <div class="bar"><div id="goalBar"></div></div>
         <div class="sub" id="goalSub">–</div>
         <div class="goal-rate"><span data-i18n="goal.rateBy">Tempo z:</span>
+          <button data-rate="hour" onclick="setGoalRate('hour')" data-i18n="goal.rHour">poslední hodina</button>
           <button data-rate="session" onclick="setGoalRate('session')" data-i18n="goal.rSession">sezení</button>
-          <button data-rate="last3" onclick="setGoalRate('last3')" data-i18n="goal.rLast3">3 sezení</button>
-          <button data-rate="hour" onclick="setGoalRate('hour')" data-i18n="goal.rHour">poslední hodina</button></div>
+          <button data-rate="last3" onclick="setGoalRate('last3')" data-i18n="goal.rLast3">3 sezení</button></div>
       </section>
     </div>
   </div>
