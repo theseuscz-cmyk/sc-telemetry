@@ -181,7 +181,10 @@ def main():
                 live = collector.live
                 snap = app.build_state(store, collector, None, 3600)
                 mode_label = {"default": "Default", "profit": "Profit", "fun": "For Fun"}[snap["mode"]]
-                lines = [f"SC Telemetry · {snap['env']} · {mode_label}" + ("" if live else " – hra neběží")]
+                gnt = snap.get("game_no_telemetry")
+                lines = [f"SC Telemetry · {snap['env']} · {mode_label}" + ("" if live else " – hra neběží" if not gnt else "")]
+                if gnt:
+                    lines.append(f"⚠ {gnt} běží, ale telemetrie je nedostupná")
                 if snap["pending_wipes"]:
                     lines.append("⚠ čeká na potvrzení wipe")
                 if snap["diag"]["warnings"]:

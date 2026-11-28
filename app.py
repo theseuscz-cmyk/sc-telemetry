@@ -344,6 +344,8 @@ class Collector(threading.Thread):
         self.env = None   # prostředí aktuálně připojené hry
         self.sid = None   # id běžícího sezení
         self.schema = None  # výsledek kontroly schématu (None = probíhá)
+        self.game_env = None    # běžící StarCitizen.exe (LIVE/PTU…), i když telemetrie neodpovídá
+        self.game_since = None  # od kdy tak běží
         self.logwatch = None
 
     def off(self) -> frozenset:
@@ -423,7 +425,21 @@ class Collector(threading.Thread):
             if self.sid is not None and self.last_frame:
                 self.store.touch(self.sid, self.last_frame)
             self.sid = None
+            self._watch_game()
             time.sleep(5)
+
+    def _watch_game(self):
+        """Telemetrie neodpovídá – běží vůbec hra? (rozliší „hra neběží“ od „hra běží, ale API je vypnuté“)"""
+        try:
+            found = self.env_override or detect_env()
+        except Exception:  # noqa: BLE001
+            found = None
+        now = time.time()
+        if found:
+            if self.game_env != found[0]:
+                self.game_env, self.game_since = found[0], now
+        else:
+            self.game_env = self.game_since = None
 
 
 def build_state(store: Store, collector: Collector, env: str | None, range_s: float | None):
@@ -451,6 +467,10 @@ def build_state(store: Store, collector: Collector, env: str | None, range_s: fl
     data["mode_spans"] = store.mode_spans(data["since"] if range_s else first, data["now"])
     data.update(envs=envs, live_env=collector.env if collector.live else None,
                 status=collector.status, error=collector.error, last_frame=collector.last_frame)
+    # hra běží přes minutu, ale telemetrie neodpovídá (PTU / nová verze s vypnutým API / chybí proměnná)
+    gs = collector.game_since
+    data["game_no_telemetry"] = (collector.game_env if not collector.live and gs and data["now"] - gs > 60
+                                 else None)
     data["diag"] = diagnostics(collector, sess if collector.live and collector.env == env else None)
     return data
 
@@ -595,6 +615,42 @@ def parse_args(argv=None):
     return ap.parse_args(argv)
 
 
+def app_version() -> str:
+    try:
+        return (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+    except OSError:
+        return "dev"
+
+
+def backup_on_upgrade(db: Path, keep: int = 3):
+    """Při prvním spuštění nové verze zazálohuje databázi (zalohy/auec-pred-<verze>.sqlite), drží posledních `keep`.
+    Chrání nasbíraná data před chybou v úpravě databáze, kterou by nová verze mohla přinést."""
+    ver = app_version()
+    mark = db.parent / "verze.txt"
+    try:
+        last = mark.read_text(encoding="utf-8").strip()
+    except OSError:
+        last = None
+    if last == ver:
+        return
+    try:
+        if db.exists() and db.stat().st_size:
+            folder = db.parent / "zalohy"
+            folder.mkdir(exist_ok=True)
+            out = folder / f"{db.stem}-pred-{ver}.sqlite"
+            src, dst = sqlite3.connect(db), sqlite3.connect(out)
+            with dst:
+                src.backup(dst)  # konzistentní kopie i se zapsaným WAL
+            src.close()
+            dst.close()
+            logging.info("záloha databáze před verzí %s (předtím %s): %s", ver, last or "?", out)
+            for old in sorted(folder.glob(f"{db.stem}-pred-*.sqlite"), key=lambda p: p.stat().st_mtime)[:-keep]:
+                old.unlink()
+        mark.write_text(ver, encoding="utf-8")
+    except Exception:  # noqa: BLE001  (záloha nesmí zabránit spuštění)
+        logging.exception("záloha databáze")
+
+
 def start_services(args):
     """Spustí sběr z hry a webový server na pozadí. Vrací (store, collector, server)."""
     env_override = None
@@ -607,6 +663,8 @@ def start_services(args):
             args.db = str(DATA / "mock.sqlite")
 
     Path(args.db).parent.mkdir(parents=True, exist_ok=True)
+    if not args.mock:
+        backup_on_upgrade(Path(args.db))
     store = Store(Path(args.db))
     if args.mock:
         mock_server.seed(store)

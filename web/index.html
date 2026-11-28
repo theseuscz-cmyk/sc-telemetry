@@ -532,9 +532,17 @@ function drawStatus(d) {
   const dot = document.getElementById("dot"), st = document.getElementById("status");
   const fresh = d.last_frame && d.now - d.last_frame < 5;
   dot.className = "dot " + (fresh ? "ok" : d.status === "připojování" ? "wait" : "err");
-  st.textContent = fresh ? `hra připojena (${d.live_env}) · živá data` : "hra neběží · čekám na připojení";
+  const gnt = !fresh && d.game_no_telemetry;
+  st.textContent = fresh ? `hra připojena (${d.live_env}) · živá data`
+    : gnt ? `⚠ hra běží (${gnt}), ale telemetrie je nedostupná` : "hra neběží · čekám na připojení";
+  if (gnt) dot.className = "dot wait";
   const g = d.diag || {}, sch = g.schema, log = g.log;
   const tip = [];
+  if (gnt) tip.push("Hra běží, ale neposílá telemetrii – zůstatek ani bilance se teď nezapisují.",
+    "Možné příčiny:",
+    "• PTU / nová verze hry: CIG telemetrii často vypne (např. PTU 5.0). Nedá se obejít – počkej na update.",
+    "• RSI Launcher nebyl po instalaci úplně zavřen a spuštěn znovu (proměnná GRPC_CLIENT_SERVER_ENABLED).",
+    "Nasbíraná historie zůstává k prohlížení.");
   if (fresh && sch) tip.push(`Schéma telemetrie: ${{ok: "sedí", renamed: "sedí (něco přejmenováno)", broken: "NESEDÍ", unknown: "neověřeno"}[sch.status]}`);
   if (fresh && log && log.file) tip.push(`Game.log: ${fmt.format(log.lines)} řádků, ${fmt.format(log.events)} rozpoznaných událostí`,
     ...log.sources.filter(s => s.seen).map(s => `  ${s.label}: ${s.parsed}/${s.seen}`));

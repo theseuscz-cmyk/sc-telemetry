@@ -13,9 +13,16 @@
 4. Spusť hru. Ikona v liště zezelená. Graf otevřeš klikem na ikonu; máš-li druhý monitor, otevře se na něm
    sám při startu hry (s jedním monitorem ne, aby nevyskočil přes hru).
 
-- Funguje na **LIVE**. PTU 5.0 má telemetrii zatím vypnutou ze strany CIG.
+> ⚠️ **Aplikace stojí na telemetrii hry, kterou CIG oficiálně nedokumentuje.** Funguje na **LIVE**;
+> na **PTU** ani v nových verzích (např. **5.0**) funkčnost zaručená není – CIG ji při nasazení nové verze
+> může vypnout (PTU 5.0 ji má teď vypnutou). Bez telemetrie se nezapisuje zůstatek, a tím ani bilance,
+> sekce a TDD přehled; nasbíraná historie zůstává k prohlížení. Aplikace to pozná a ukáže
+> „hra běží, ale telemetrie je nedostupná“.
+
 - Rozpoznání kontraktů a odměn je ověřené s **češtinou** ve hře; anglická hlášení jsou zatím jen odhad.
-- Nasbíraná data jsou v `%LOCALAPPDATA%\SC Telemetry`. Odinstalace (Nastavení → Aplikace) je nemaže.
+- Nasbíraná data jsou v `%LOCALAPPDATA%\SC Telemetry`. Aktualizace na ně nesahá; při prvním spuštění nové
+  verze se databáze sama zazálohuje do podsložky `zalohy` (drží se poslední 3). Odinstalace se zeptá, jestli
+  data smazat – výchozí odpověď je Ne.
 
 ---
 

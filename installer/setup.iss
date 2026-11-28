@@ -41,6 +41,8 @@ cs.TaskTelemetry=Zapnout telemetrii ve hře (proměnná GRPC_CLIENT_SERVER_ENABL
 en.TaskTelemetry=Enable in-game telemetry (GRPC_CLIENT_SERVER_ENABLED variable)
 cs.RunApp=Spustit SC Telemetry
 en.RunApp=Launch SC Telemetry
+cs.DeleteData=Smazat i nasbíraná data (historie zůstatku, transakce, TDD, zálohy)?%n%n%1%n%nPokud budeš aplikaci ještě někdy používat, zvol Ne – data zůstanou a nová instalace na ně naváže.
+en.DeleteData=Also delete the collected data (balance history, transactions, TDD, backups)?%n%n%1%n%nIf you might use the app again, choose No – the data stays and a new install will pick it up.
 
 [Messages]
 cs.FinishedLabel=SC Telemetry je nainstalovaná a běží na pozadí (ikona v liště u hodin).%n%nDŮLEŽITÉ: úplně zavři RSI Launcher (i z lišty u hodin) a spusť ho znovu – teprve pak hra telemetrii zapne.
@@ -69,4 +71,19 @@ Filename: "{app}\{#AppExe}"; Description: "{cm:RunApp}"; Flags: nowait postinsta
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM ""{#AppExe}"""; Flags: runhidden; RunOnceId: "KillApp"
-; Nasbíraná data (%LOCALAPPDATA%\SC Telemetry) odinstalace záměrně nemaže.
+; Nasbíraná data (%LOCALAPPDATA%\SC Telemetry) se mažou jen na výslovný dotaz (výchozí = Ne, tichá odinstalace nemaže).
+
+[Code]
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  DataDir: String;
+begin
+  if CurUninstallStep = usPostUninstall then
+  begin
+    DataDir := ExpandConstant('{localappdata}\SC Telemetry');
+    if DirExists(DataDir) and
+       (SuppressibleMsgBox(FmtMessage(CustomMessage('DeleteData'), [DataDir]),
+                           mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES) then
+      DelTree(DataDir, True, True, True);
+  end;
+end;
