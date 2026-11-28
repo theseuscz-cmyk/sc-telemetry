@@ -231,7 +231,7 @@ function toggleTheme() { const t = document.documentElement.dataset.theme === "d
         <table><thead><tr><th class="l" data-i18n="th.start">Začátek</th><th data-i18n="th.duration">Délka</th><th data-i18n="th.income">Příjmy</th><th data-i18n="th.expense">Výdaje</th><th data-i18n="th.net">Bilance</th><th>aUEC/h</th></tr></thead><tbody id="sessions"></tbody></table>
       </section>
       <section class="card goal" id="goalCard" hidden>
-        <div class="card-head"><h2 id="goalTitle">Cíl</h2><a class="hint" href="#" onclick="editGoal(); return false" data-i18n="goal.change">změnit</a></div>
+        <div class="card-head"><h2 id="goalTitle">Cíl</h2><span class="hint"><a href="#" onclick="editGoal(); return false" data-i18n="goal.change">změnit</a> · <a href="#" onclick="clearGoal(); return false" data-i18n="goal.delete">smazat</a></span></div>
         <div class="goal-row"><div class="value" id="goalValue">–</div><div class="goal-pct" id="goalPct"></div></div>
         <div class="bar"><div id="goalBar"></div></div>
         <div class="sub" id="goalSub">–</div>
@@ -527,6 +527,13 @@ function drawGoal(d, s) {
   const rate = net / (secs / 3600);
   if (rate <= 0) { sub.textContent = t("goal.noProgress", {which}); return; }
   sub.textContent = t("goal.eta", {dur: dur(left / rate * 3600), rate: fmt.format(Math.round(rate)), which});
+}
+
+async function clearGoal() {
+  const g = last && last.goal;
+  if (!confirm(t("goal.confirmDelete", {name: g && g.name ? g.name : t("goal.label")}))) return;
+  await fetch("/api/goal", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({clear: true})});
+  refresh();
 }
 
 async function setGoalRate(rate) {
