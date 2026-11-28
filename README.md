@@ -24,6 +24,16 @@
   verze se databáze sama zazálohuje do podsložky `zalohy` (drží se poslední 3). Odinstalace se zeptá, jestli
   data smazat – výchozí odpověď je Ne.
 
+## Pro koho to je
+
+SC Telemetry dělám především pro sebe a podle toho, co potřebuji při vlastním hraní.
+Sdílím to proto, že to může být užitečné i někomu dalšímu. Nápady a hlášení chyb jsou
+vítané ([Issues](../../issues) nebo Discord), chyby se budu snažit opravit, ale nové funkce podle ohlasů
+nejsou zaručené – přibudou, když je budu chtít sám nebo když mi dají smysl.
+
+Kdo si to chce upravit podle sebe, může vzít zdrojáky – licence [MIT](LICENSE) to dovoluje
+(postup níže v části *Spuštění ze zdrojáků* a *Sestavení instalátoru*).
+
 ---
 
 Lokální aplikace, která čte telemetrii Star Citizen (gRPC `127.0.0.1:2942`, služba
