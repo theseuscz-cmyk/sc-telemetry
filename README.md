@@ -12,11 +12,15 @@ A small Windows tray app that tracks your **aUEC balance** from the game's local
 - current balance, last hour, this / last play session (incl. aUEC/h); balance chart over play time only,
   per hour and per session; tint by play style (Default / Profit / For Fun)
 - transactions sorted into sections – **TDD trading, vehicles, purchases, sales, contracts, upkeep**
-  (fuel / ammo, insurance, food stands), mining / refinery – anything unknown lands in *Unassigned*
+  (fuel / ammo, ASOP terminal, food stands), mining / refinery (incl. refinery sales), ship rentals –
+  anything unknown lands in *Unassigned*
   and can be sorted by hand
 - **TDD overview**: trade runs (FIFO buy → sell, even weeks apart), margins per commodity, routes,
   price history, unsold cargo with write-off for lost cargo
 - **combat**: NPC kills via the *Call to Arms* contract reward, own deaths, times downed
+- **savings goal**: how much is left and an ETA at the pace of the last hour / session / 3 sessions
+- **ship rentals**: countdown to the end of each rental (read from the log, incl. free IAE rentals;
+  manual entry too)
 - dark / light theme, **English / Czech** UI, opens on your second monitor when the game starts
   (single monitor: click the tray icon)
 

@@ -58,7 +58,7 @@ TEXTS = {
         "feat.cm": "Rozpoznání doplnění protiopatření", "feat.cm.effect": "platby za munici skončí v Nezařazených",
         "feat.deaths": "Počítání sražení na zem", "feat.deaths.effect": "sražení na zem se nepočítají",
         # zdroje Game.logu (logwatch.LOG_SOURCES)
-        "src.shop_buy": "Nákupy v obchodech", "src.vehicle_buy": "Nákupy vozidel", "src.shop_sell": "Prodej v obchodech",
+        "src.shop_buy": "Nákupy v obchodech", "src.vehicle_buy": "Nákupy vozidel", "src.shop_sell": "Prodej v obchodech", "src.rental": "Pronájmy lodí", "src.refinery_sell": "Prodej rafinérii",
         "src.tdd_buy": "TDD nákupy", "src.tdd_sell": "TDD prodeje", "src.claim": "Pojistka", "src.asop": "Terminál ASOP",
         "src.death": "Vlastní smrt", "src.contract": "Kontrakty", "src.reward": "Odměny",
         # diagnostika
@@ -86,7 +86,7 @@ TEXTS = {
         "feat.fuel": "Refuel detection", "feat.fuel.effect": "fuel payments will end up in Unassigned",
         "feat.cm": "Countermeasure restock detection", "feat.cm.effect": "ammo payments will end up in Unassigned",
         "feat.deaths": "Downed counter", "feat.deaths.effect": "being downed is not counted",
-        "src.shop_buy": "Shop purchases", "src.vehicle_buy": "Vehicle purchases", "src.shop_sell": "Shop sales",
+        "src.shop_buy": "Shop purchases", "src.vehicle_buy": "Vehicle purchases", "src.shop_sell": "Shop sales", "src.rental": "Ship rentals", "src.refinery_sell": "Refinery sales",
         "src.tdd_buy": "TDD purchases", "src.tdd_sell": "TDD sales", "src.claim": "Insurance", "src.asop": "ASOP terminal",
         "src.death": "Own death", "src.contract": "Contracts", "src.reward": "Rewards",
         "diag.feat_broken": "Telemetry – {label}: {issues}. Therefore {effect}.",
@@ -123,7 +123,9 @@ _EXACT_EN = {
     "Odměna": "Reward",
     "Servis lodi (palivo / munice)": "Ship services (fuel / ammo)",
     "Pojistka (claim)": "Insurance (claim)",
-    "Pojistka / claim (terminál ASOP)": "Insurance / claim (ASOP terminal)",
+    "Terminál ASOP (claim / rafinace / pojistka)": "ASOP terminal (claim / refining / insurance)",
+    "Pojistka / claim (terminál ASOP)": "ASOP terminal (claim / refining / insurance)",
+    "Rafinérie: prodej": "Refinery: sale",
     "Palivo": "Fuel",
     "Munice / protiopatření": "Ammo / countermeasures",
 }
@@ -138,6 +140,8 @@ def _one(part: str) -> str:
         return "Food: " + part[7:]
     if part.startswith("Pití: "):
         return "Drink: " + part[6:]
+    if part.startswith("Pronájem: "):
+        return "Rental: " + part[10:]
     m = _TDD.match(part)
     if m:
         rest = re.sub(r"^komodita ", "commodity ", m.group(2))

@@ -53,6 +53,12 @@ function toggleTheme() { const t = document.documentElement.dataset.theme === "d
   .card.goal .goal-rate button.on { background: var(--grid); color: var(--ink); border-color: var(--ink-2); }
   .card.goal.done .bar > div { background: var(--good); }
   .card.goal.done .value { color: var(--good); }
+  .card.rent .rent-row { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .card.rent .rent-ship { font-weight: 600; min-width: 9em; }
+  .card.rent .value { font-size: 20px; font-weight: 600; }
+  .card.rent .rent-x { margin-left: auto; color: var(--ink-2); text-decoration: none; font-size: 16px; }
+  .card.rent .soon .value { color: #d98a00; }
+  .card.rent .over .value { color: var(--bad); }
   :root[data-theme="dark"] button.theme::before { content: "☀"; }
   :root:not([data-theme="dark"]) button.theme::before { content: "☾"; }
   body { margin: 0; background: var(--page); color: var(--ink);
@@ -245,6 +251,12 @@ function toggleTheme() { const t = document.documentElement.dataset.theme === "d
           <button data-rate="last3" onclick="setGoalRate('last3')" data-i18n="goal.rLast3">3 sezení</button></div>
         </div>
       </section>
+      <section class="card rent" id="rentCard">
+        <div class="card-head"><h2 data-i18n="rent.label">Pronájem lodi</h2>
+          <span class="hint"><a href="#" onclick="editRent(); return false" data-i18n="rent.addManual">zadat ručně</a></span></div>
+        <div class="sub" id="rentEmpty" data-i18n="rent.none">Žádný pronájem se nesleduje.</div>
+        <div id="rentList"></div>
+      </section>
     </div>
   </div>
 </main>
@@ -326,8 +338,11 @@ function niceTicks(min, max, n = 4) {
 }
 function setDelta(id, v) {
   const n = document.getElementById(id);
-  if (v == null) { n.textContent = "–"; n.className = "value"; return; }
-  n.textContent = (v > 0 ? "▲ " : v < 0 ? "▼ " : "") + signed(v);
+  if (v == null) { n.textContent = "–"; n.className = "value"; n.title = ""; return; }
+  // od milionu zkráceně (+1,95 M), jinak se dlaždice nevejde; přesná hodnota v bublině
+  const big = Math.abs(v) >= 1e6;
+  n.textContent = (v > 0 ? "▲ " : v < 0 ? "▼ " : "") + (big ? (v > 0 ? "+" : "−") + fmtShort(Math.abs(v)) : signed(v));
+  n.title = big ? signed(v) + " aUEC" : "";
   n.className = "value " + cls(v);
 }
 function showTip(tip, html, x, y, W) {
@@ -560,6 +575,51 @@ async function editGoal() {
   refresh();
 }
 
+// Pronájmy lodí: z Game.log (d.rentals, konec = začátek + délka) + případný ruční odpočet (v prohlížeči).
+// Skryté pronájmy (×) se pamatují v prohlížeči podle id události.
+const RENT_KEY = "rentEnd", RENT_HIDDEN = "rentHidden";
+const rentHidden = () => JSON.parse(localStorage.getItem(RENT_HIDDEN) || "[]");
+function rentLeft(ms) {
+  const m = Math.ceil(ms / 60000), d = Math.floor(m / 1440), h = Math.floor(m % 1440 / 60), mm = m % 60;
+  return d ? `${d} d ${h} h` : h ? `${h} h ${mm} min` : `${mm} min`;
+}
+function drawRent() {
+  const hidden = rentHidden(), manual = Number(localStorage.getItem(RENT_KEY)) || 0;
+  const items = ((last && last.rentals) || []).filter(r => !hidden.includes(r.id))
+    .map(r => ({id: r.id, ship: r.ship, end: r.end * 1000}));
+  if (manual) items.push({id: "manual", ship: t("rent.manual"), end: manual});
+  items.sort((a, b) => a.end - b.end);
+  document.getElementById("rentEmpty").hidden = items.length > 0;
+  const now = Date.now(), today = new Date().toDateString();
+  document.getElementById("rentList").innerHTML = items.map(r => {
+    const left = r.end - now, e = new Date(r.end);
+    const time = e.toLocaleTimeString(locale(), {hour: "2-digit", minute: "2-digit"});
+    const when = e.toDateString() === today ? time : e.toLocaleDateString(locale(), {day: "numeric", month: "numeric"}) + " " + time;
+    const cls = left < 600e3 ? "over" : left < 3600e3 ? "soon" : "";  // < 10 min červeně, < 1 h oranžově
+    return `<div class="rent-row ${cls}"><span class="rent-ship">${esc(r.ship)}</span>
+      <span class="sub">${t("rent.left")}</span> <span class="value">${left > 0 ? rentLeft(left) : t("rent.over")}</span>
+      <span class="sub">(${t("rent.endAt", {v: when})})</span>
+      <a href="#" class="rent-x" title="${t("rent.hide")}" onclick="hideRent('${r.id}'); return false">×</a></div>`;
+  }).join("");
+}
+function hideRent(id) {
+  if (id === "manual") localStorage.removeItem(RENT_KEY);
+  else localStorage.setItem(RENT_HIDDEN, JSON.stringify([...rentHidden(), Number(id)].slice(-50)));
+  drawRent();
+}
+function editRent() {
+  const raw = prompt(t("rent.ask"), "");
+  if (raw === null) return;
+  const s = raw.toLowerCase().replace(",", ".");
+  let ms = 0;
+  for (const [, n, u] of s.matchAll(/(\d+(?:\.\d+)?)\s*(d|h|m)/g))
+    ms += parseFloat(n) * {d: 864e5, h: 36e5, m: 6e4}[u];
+  if (!ms && /^\s*\d+(?:\.\d+)?\s*$/.test(s)) ms = parseFloat(s) * 36e5;  // jen číslo = hodiny
+  if (!(ms > 0)) { alert(t("rent.bad")); return; }
+  localStorage.setItem(RENT_KEY, String(Date.now() + ms));
+  drawRent();
+}
+
 function drawSectionTable(d) {
   const tb = document.getElementById("secTable");
   const keys = SECTION_KEYS.filter(k => k !== "all" && (d.sections_all[k] || d.sections_session[k]));
@@ -775,7 +835,7 @@ async function refresh() {
 }
 function render(d) {
   drawEnvs(d); drawModes(d); drawBanners(d); drawStatus(d); drawTiles(d);
-  drawChart(d); drawSectionTable(d); drawSessionTable(d); drawSectionTabs();
+  drawChart(d); drawSectionTable(d); drawSessionTable(d); drawSectionTabs(); drawRent();
 }
 /* volá i18n.js po přepnutí jazyka – překreslit z posledních dat */
 function onLangChange() {
@@ -788,6 +848,8 @@ if (location.hash.slice(1) && SECTION_KEYS.includes(location.hash.slice(1))) sec
 refresh().then(loadHistory);
 setInterval(refresh, 2000);
 setInterval(loadHistory, 5000);
+setInterval(drawRent, 15000);
+drawRent();
 </script>
 </body>
 </html>

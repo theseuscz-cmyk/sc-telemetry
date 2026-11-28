@@ -25,6 +25,8 @@
       -> Rozhodnuto: vzdálenost / skoky / spotřebu řešit až s funkčním API 5.0, ne z polovičních dat na LIVE.
       Navíc pak: čas v lodi / pěšky / v EVA (`actor.state.locomotion`), spotřeba vodíku v % nádrže.
 - [ ] Automatické pojmenování TDD terminálů podle polohy.
+- [ ] Ceník lodí / součástek pro cíle: Game.log nabídku obchodu nezapisuje (ověřeno v Astro Armada 28. 11. 2026,
+      jen „OnGainedAuthority“), ceny jen u nákupu / pronájmu. Externí služby (UEX) zatím ne – podívat se, co přinese 5.0.
 - [ ] Případně: sledovaný kontrakt z telemetrie (přesnější než párování z logu), stav hry (menu/načítání/ve hře).
 - Pozn.: telemetrie 5.0 posílá i jméno hráče – neukládat.
 

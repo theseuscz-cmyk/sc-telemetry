@@ -52,6 +52,24 @@ def _num(s):
         return None
 
 
+# pronájem lodi: offering = index volby délky. 0 = 1 den a 1 = 3 dny sedí s cenami (Cutlass 52 920 / 142 884);
+# 2 = 7 a 3 = 30 dní podle nabídky ve hře (zatím neviděno). Pronájem zdarma na IAE trvá 48 h (ověřeno 28. 11. 2026).
+RENT_DAYS = {0: 1, 1: 3, 2: 7, 3: 30}
+IAE_RENT_DAYS = 2
+
+
+def rental_event(ts, f):
+    price = _num(f.get("client_price"))
+    shop = f.get("shopName", "")
+    try:
+        offering = int(f.get("offering", "0"))
+    except ValueError:
+        offering = 0
+    days = IAE_RENT_DAYS if "IAE" in shop or not price else RENT_DAYS.get(offering)
+    return {"ts": ts, "type": "rental", "item": f.get("itemName", ""), "shop": shop, "kiosk": f.get("kioskId"),
+            "qty": days, "amount": round(price) if price else None}  # zdarma = bez platby k párování
+
+
 def parse_line(line: str):
     if "[Notice]" not in line:
         return None
@@ -73,6 +91,15 @@ def parse_line(line: str):
             typ = "shop_buy"
         return {"ts": ts, "type": typ, "item": item, "shop": shop, "kiosk": f.get("kioskId"),
                 "qty": _num(f.get("quantity")), "amount": round(price)}
+
+    if "Sending SShopRefineryRequest" in line:  # „Prodat rafinérii“ – částka v logu není, páruje se podle času
+        f = dict(FIELD.findall(line))
+        return {"ts": ts, "type": "refinery_sell", "item": "", "shop": f.get("shopName"), "kiosk": f.get("kioskId"),
+                "qty": None, "amount": None}
+
+    if "SendRentalRequest" in line:
+        f = dict(FIELD.findall(line))
+        return rental_event(ts, f)
 
     if "SendCommodityBuyRequest" in line or "SendCommoditySellRequest" in line:
         f = dict(FIELD.findall(line))
@@ -138,6 +165,8 @@ LOG_SOURCES = {
     "shop_buy": ("Nákupy v obchodech", lambda l: "SendShopBuyRequest" in l),
     "vehicle_buy": ("Nákupy vozidel", lambda l: "SendStandardItemBuyRequest" in l),
     "shop_sell": ("Prodej v obchodech", lambda l: "SendShopSellRequest" in l),
+    "rental": ("Pronájmy lodí", lambda l: "SendRentalRequest" in l),
+    "refinery_sell": ("Prodej rafinérii", lambda l: "Sending SShopRefineryRequest" in l),
     "tdd_buy": ("TDD nákupy", lambda l: "SendCommodityBuyRequest" in l),
     "tdd_sell": ("TDD prodeje", lambda l: "SendCommoditySellRequest" in l),
     "claim": ("Pojistka", lambda l: "New Insurance Claim Request" in l),
@@ -239,6 +268,23 @@ class LogWatcher(threading.Thread):
                 logging.exception("logwatch")
             time.sleep(self.interval)
 
+    def _backfill_rentals(self, env_dir: Path, env):
+        """Pronájmy trvají až 30 dní -> dohledat je i ve starších logech (logbackups), aby běžel odpočet."""
+        since = time.time() - 31 * 86400
+        evs = []
+        for p in (env_dir / "logbackups").glob("*.log"):
+            try:
+                if p.stat().st_mtime < since:
+                    continue
+                with open(p, encoding="utf-8", errors="replace") as fh:
+                    evs += [ev for line in fh if "SendRentalRequest" in line
+                            for ev in [parse_line(line)] if ev and ev["ts"] >= since]
+            except OSError:
+                pass
+        if evs:
+            self.store.add_events(env, evs)
+            logging.info("pronájmy ze starších logů: %d", len(evs))
+
     def poll(self):
         path, env = self._log_target()
         if path is None or not path.exists():
@@ -246,6 +292,8 @@ class LogWatcher(threading.Thread):
         st = path.stat()
         file_id = getattr(st, "st_birthtime", None) or st.st_ctime
         if path != self.path or file_id != self.file_id or st.st_size < self.pos:
+            if env != self.env:
+                self._backfill_rentals(path.parent, env)
             self.path, self.env, self.file_id, self.pos = path, env, file_id, 0
             self.reset_stats()
         if st.st_size == self.pos:

@@ -22,16 +22,18 @@ CATEGORIES = {
 }
 MINING_SHOPS = ("refinery",)  # nákupy v obchodech rafinérií -> Těžba / rafinérie
 EVENT_CATEGORY = {
-    "tdd_buy": "tdd", "tdd_sell": "tdd", "vehicle_buy": "vehicle", "shop_buy": "shop",
+    "tdd_buy": "tdd", "tdd_sell": "tdd", "vehicle_buy": "vehicle", "rental": "vehicle", "shop_buy": "shop",
     "shop_sell": "sell", "reward": "contract", "contract_done": "contract",
     "claim": "service", "fuel_up": "service", "cm_up": "service", "asop": "service", "food": "shop",
+    "refinery_sell": "mining",
 }
 FOOD_WINDOW_S, FOOD_MAX = 10, 2000  # stánek: platba do 10 s od jídla/pití v ruce, max. 2000 aUEC
-BUY_TYPES = {"shop_buy", "vehicle_buy", "tdd_buy"}
+BUY_TYPES = {"shop_buy", "vehicle_buy", "tdd_buy", "rental"}
 CTA_CZ, CTA_REWARD = "VOLÁNÍ DO ZBRANĚ", 500  # kontrakt Call to Arms: 500 aUEC za zabitého kriminálníka
 SERVICE_LABEL = "Servis lodi (palivo / munice)"  # platba na plošině je jedna za palivo i munici dohromady
 HINT_LABELS = {"claim": "Pojistka (claim)", "fuel_up": SERVICE_LABEL, "cm_up": SERVICE_LABEL,
-               "asop": "Pojistka / claim (terminál ASOP)"}
+               "asop": "Terminál ASOP (claim / rafinace / pojistka)",  # terminál ASOP i rafinérie načítají seznam lodí
+               "refinery_sell": "Rafinérie: prodej"}
 
 MATCH_BEFORE_S = 90     # událost z logu může předcházet změně zůstatku
 MATCH_AFTER_S = 20
@@ -41,6 +43,12 @@ FINAL_AFTER_S = 45      # po této době se zkouší odvození / transakce je �
 
 def pretty(item: str | None) -> str:
     return (item or "").replace("_", " ").strip()
+
+
+def ship_name(item: str | None) -> str:
+    """RSI_Constellation_Andromeda_GS -> Constellation Andromeda GS (bez zkratky výrobce)."""
+    parts = (item or "").split("_")
+    return " ".join(parts[1:] if len(parts) > 1 and parts[0].isupper() and 3 <= len(parts[0]) <= 4 else parts)
 
 
 class Ledger:
@@ -146,6 +154,8 @@ class Ledger:
         if typ in ("shop_buy", "shop_sell", "vehicle_buy"):
             name = names.get(item) or pretty(item)
             return name + (f" ×{qty:g}" if qty and qty > 1 else "")
+        if typ == "rental":
+            return f"Pronájem: {ship_name(item)}" + (f" ({qty:g} d)" if qty else "")
         if typ == "reward":
             return "Odměna"
         if typ == "food":  # Food_burrito_torp_01_ham_a -> Jídlo: burrito torp ham
@@ -231,6 +241,15 @@ class Ledger:
                         (env, ts - FOOD_WINDOW_S, ts + FOOD_WINDOW_S, ts))
                     if f:
                         self._assign(tx_id, f, "shop", self.describe(f[0], names), "derived")
+                        continue
+
+                if diff > 0 and now - ts >= FINAL_AFTER_S:  # prodej rafinérii (částka v logu není, jen požadavek)
+                    r = self._events(
+                        "SELECT id, ts, type, item, shop, kiosk, qty, amount FROM events WHERE env=? "
+                        "AND type='refinery_sell' AND balance_id IS NULL AND ts BETWEEN ? AND ? ORDER BY ABS(ts - ?) LIMIT 1",
+                        (env, ts - 60, ts + 10, ts))
+                    if r:
+                        self._assign(tx_id, r, "mining", HINT_LABELS["refinery_sell"], "derived")
                         continue
 
                 if diff < 0 and now - ts >= FINAL_AFTER_S:  # odvození z telemetrie / claimu

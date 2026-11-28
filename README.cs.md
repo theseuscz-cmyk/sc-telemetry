@@ -46,7 +46,9 @@ a na `http://localhost:8765` ukazuje:
 
 - aktuální zůstatek, bilanci za poslední hodinu a za aktuální / poslední herní sezení,
 - graf zůstatku v čase (jen doba, kdy hra běžela – pauzy mezi sezeními se stáhnou do přerušované čáry), bilanci po hodinách a po herních sezeních (včetně aUEC/h),
-- posledních 10 změn.
+- posledních 10 změn,
+- **cíl** (na co šetříš): kolik zbývá a odhad času při tempu poslední hodiny / sezení / 3 sezení,
+- **pronájmy lodí**: odpočet do konce pronájmu (z logu, i zdarma z IAE; jde zadat i ručně).
 
 Běží na pozadí s ikonou v liště (`tray.py`). Jakmile se hra připojí, otevře graf na vedlejším monitoru – jen pokud nějaký je; s jedním monitorem
 se otevírá jen klikem na ikonu (běžné okno, ne přes celou obrazovku).
@@ -65,10 +67,11 @@ se otevírá jen klikem na ikonu (běžné okno, ne přes celou obrazovku).
 
 Aplikace průběžně čte `Game.log` prostředí, ve kterém běží hra, a každou změnu zůstatku spáruje:
 
-- **fakticky z logu** (stejná částka v okně pár sekund): TDD (nákup/prodej komodit), Vozidla (dealeři),
-  Nákupy v obchodech (vč. jídla), Prodej v obchodech, Odměny; výplata kontraktu = první příjem do 5 min
-  po „KONTRAKT DOKONČEN“,
-- **odvozeně z telemetrie** (Provoz): stouplo palivo / přibyla protiopatření na zemi, pojistný claim,
+- **fakticky z logu** (stejná částka v okně pár sekund): TDD (nákup/prodej komodit), Vozidla (dealeři,
+  pronájmy), Nákupy v obchodech (vč. jídla), Prodej v obchodech, Odměny; výplata kontraktu = první příjem
+  do 5 min po „KONTRAKT DOKONČEN“,
+- **odvozeně podle času** (částka v logu není): palivo / protiopatření na plošině, terminál ASOP
+  (claim / rafinace / pojistka), prodej rafinérii (Těžba / rafinérie),
 - ostatní zůstane **Nezařazené** – na stránce jde každou transakci ručně zařadit a popsat (✎).
 
 Komodity a TDD terminály jsou v logu jen jako ID – kliknutím na ně je pojmenuješ a jméno se zapamatuje.

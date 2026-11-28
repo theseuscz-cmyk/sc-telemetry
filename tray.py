@@ -85,12 +85,50 @@ class Window:
     def __init__(self, url: str):
         self.url, self.proc = url, None
 
-    def is_open(self) -> bool:
-        return self.proc is not None and self.proc.poll() is None
+    @staticmethod
+    def find() -> int | None:
+        """Už otevřené okno aplikace. Proces Edge se po předání okna hned ukončí, takže hledáme okno podle titulku
+        („… – SC Telemetry“; v běžném prohlížeči má titulek navíc „– Microsoft Edge“, takže se nesplete)."""
+        import ctypes
+        import ctypes.wintypes as w
+
+        u = ctypes.windll.user32
+        found = []
+        proc = ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
+
+        def cb(h, _l):
+            if u.IsWindowVisible(h):
+                n = u.GetWindowTextLengthW(h)
+                if n:
+                    buf = ctypes.create_unicode_buffer(n + 1)
+                    u.GetWindowTextW(h, buf, n + 1)
+                    if buf.value.endswith("– SC Telemetry"):
+                        found.append(h)
+                        return 0
+            return 1
+
+        u.EnumWindows(proc(cb), 0)
+        return found[0] if found else None
+
+    @staticmethod
+    def focus(h: int):
+        import ctypes
+
+        u = ctypes.windll.user32
+        if u.IsIconic(h):
+            u.ShowWindow(h, 9)  # SW_RESTORE
+        if not u.SetForegroundWindow(h):
+            # Windows někdy nedovolí převzít popředí z pozadí – stisk Alt to odemkne
+            u.keybd_event(0x12, 0, 0, 0)
+            u.SetForegroundWindow(h)
+            u.keybd_event(0x12, 0, 2, 0)
 
     def open(self, auto: bool = False):
         """auto = otevírá se samo při startu hry: jen když je vedlejší monitor, jinak by okno vyskočilo přes hru."""
-        if self.is_open():
+        h = self.find()
+        if h:
+            if not auto:  # při startu hry nepřeskakovat přes hru, jen neotevírat druhé
+                self.focus(h)
             return
         mons = work_areas() or [(0, 0, 1280, 800, True)]
         second = next((m for m in mons if not m[4]), None)
@@ -136,8 +174,8 @@ def main():
     url = f"http://localhost:{args.port}"
 
     if already_running(args.port):
-        # druhé spuštění = jen otevřít stránku
-        webbrowser.open(url)
+        # druhé spuštění = jen ukázat okno (už otevřené přenést dopředu, jinak otevřít)
+        Window(url).open()
         return
 
     store, collector, srv = app.start_services(args)

@@ -461,6 +461,18 @@ class Collector(threading.Thread):
             self.game_env = self.game_since = None
 
 
+def active_rentals(store: Store, env: str):
+    """Pronájmy z Game.log, které ještě běží (nebo skončily před méně než hodinou). Konec = začátek + délka."""
+    import ledger
+    now = time.time()
+    with store.lock:
+        rows = store.db.execute(
+            "SELECT id, ts, item, qty FROM events WHERE env=? AND type='rental' AND qty IS NOT NULL AND ts > ?",
+            (env, now - 31 * 86400)).fetchall()
+    out = [{"id": r[0], "ship": ledger.ship_name(r[2]), "start": r[1], "end": r[1] + r[3] * 86400} for r in rows]
+    return sorted((r for r in out if r["end"] > now - 3600), key=lambda r: r["end"])
+
+
 def build_state(store: Store, collector: Collector, env: str | None, range_s: float | None):
     envs = store.envs()
     if collector.live and collector.env and collector.env not in envs:
@@ -473,6 +485,7 @@ def build_state(store: Store, collector: Collector, env: str | None, range_s: fl
     data["section_names"] = i18n.categories()
     data["lang"] = i18n.get_lang()
     data["goal"] = load_goal()
+    data["rentals"] = active_rentals(store, env)
     if data["goal"] and data["goal"]["rate"] == "hour":
         data["hour_rate"] = store.play_rate(env, 3600)
     data["sections_session"] = store.ledger.sections(env, sess["start"]) if sess else {}
