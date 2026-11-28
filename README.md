@@ -124,5 +124,6 @@ Když něco nesedí, obnov schéma:
 
 ## Od stejného autora
 
-🧠 **[NeuronIdle](https://theseuscz-cmyk.github.io/)** – idle hra pro Android o trénování vlastní AI:
-vylepšuješ hardware a trénuješ vlastní modely.
+🧠 **[NeuronIdle: AI Tycoon](https://neuronidle.com/)** – idle tycoon, ve kterém trénuješ vlastní AI modely.
+Žádné dva nejsou stejné: nastavuj, optimalizuj, experimentuj, prodávej.
+Zdarma na [Google Play](https://play.google.com/store/apps/details?id=com.nuroidle).
