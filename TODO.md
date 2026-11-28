@@ -42,4 +42,7 @@
 - [x] Publikováno na GitHub (theseuscz-cmyk/sc-telemetry – zdrojáky + instalátor ke stažení).
 
 ## Odloženo na neurčito
+- Sestřely lodí z Game.log: `<Vehicle Destroyed> ... level [0] -> [2] ... killer '<hráč>'` (1 řádek na loď,
+  stále v logu 11/2026). Připisuje se jen poslední zásah (z věže cizí lodi se dorazem počítá střelci), asistence
+  v logu nejsou. Log obsahuje i cizí sestřely v okolí (parta, náhodní hráči, NPC) -> brát jen vlastní jméno.
 - Tlačítka pro ovládání dveří / skupin zbraní přes TriggerGameAction (5.0).
