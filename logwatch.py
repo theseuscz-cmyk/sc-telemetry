@@ -33,6 +33,8 @@ REWARD = re.compile(r"^(UDĚLENO|AWARDED|RECEIVED)\D*?([\d][\d  ,.]*)\s*aUEC", r
 ANY_AUEC = re.compile(r"(?<![-−\d])(\d[\d  ,.]*)\s*aUEC", re.I)
 HAND = re.compile(r"Attachment\[[^,\]]+, ((?:Food|Drink)_[^,\]]+),")
 CORPSE = "CSCActorCorpseUtils::PopulateItemPortForItemRecoveryEntitlement"  # vlastní smrt (telemetrie DEAD nechodí)
+REFUEL_DONE = re.compile(r"^(?:ÚKOL SPLNĚN|OBJECTIVE COMPLETED?):\s*Refuel\s+(.+)$", re.I)  # EN tvar neověřen
+GAMERULES = re.compile(r'Context Establisher Done> establisher="Network".*?gamerules="([^"]+)"')  # menu vs. vesmír
 CLAIM = re.compile(r"New Insurance Claim Request - entitlementURN: (\S+?),")
 
 
@@ -92,6 +94,9 @@ def parse_line(line: str):
         return {"ts": ts, "type": typ, "item": item, "shop": shop, "kiosk": f.get("kioskId"),
                 "qty": _num(f.get("quantity")), "amount": round(price)}
 
+    if "populating refinery list flash" in line:  # otevřený terminál rafinérie (zakázka rafinace se nezapisuje)
+        return {"ts": ts, "type": "refinery_open", "item": "", "shop": None, "kiosk": None, "qty": None, "amount": None}
+
     if "Sending SShopRefineryRequest" in line:  # „Prodat rafinérii“ – částka v logu není, páruje se podle času
         f = dict(FIELD.findall(line))
         return {"ts": ts, "type": "refinery_sell", "item": "", "shop": f.get("shopName"), "kiosk": f.get("kioskId"),
@@ -143,6 +148,10 @@ def parse_line(line: str):
         if not m:
             return None
         text = m.group(1).strip()
+        f = REFUEL_DONE.match(text)
+        if f:  # tankovací kontrakt: za každou dotankovanou loď platba hned (ve stejné sekundě), bez částky v logu
+            return {"ts": ts, "type": "refuel_done", "item": f.group(1).strip(" :"), "shop": None, "kiosk": None,
+                    "qty": None, "amount": None}
         r = REWARD.match(text) or ANY_AUEC.search(text)  # jiný jazyk hry: jakékoli „N aUEC“ v hlášení
         if r:
             amount = _num(r.group(r.lastindex).replace(" ", "").replace(" ", ""))
@@ -296,6 +305,8 @@ class LogWatcher(threading.Thread):
                 self._backfill_rentals(path.parent, env)
             self.path, self.env, self.file_id, self.pos = path, env, file_id, 0
             self.reset_stats()
+            if self.collector is not None:
+                self.collector.in_menu = True  # nový běh hry začíná v menu; čtení logu od začátku stav upřesní
         if st.st_size == self.pos:
             return
         events = []
@@ -307,6 +318,9 @@ class LogWatcher(threading.Thread):
             return
         self.pos += end + 1
         for raw in chunk[: end + 1].decode("utf-8", errors="replace").splitlines():
+            m = GAMERULES.search(raw)
+            if m and self.collector is not None:
+                self.collector.in_menu = m.group(1) != "SC_Default"  # SC_Frontend = hlavní menu, EA_* = Arena Commander
             ev = parse_line(raw)
             self.account(raw, ev)
             if ev and dedupe_deaths(ev, self._last_death):

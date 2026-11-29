@@ -108,6 +108,9 @@ class Store:
         """)
         self.db.commit()
         self.db.execute("CREATE TABLE IF NOT EXISTS modes (ts REAL NOT NULL, mode TEXT NOT NULL)")
+        # čas sezení, kdy se nehrálo (hlavní menu, výpadek hry do 15 min) – délka sezení = konec − začátek − pauza
+        if "pause_s" not in [r[1] for r in self.db.execute("PRAGMA table_info(sessions)")]:
+            self.db.execute("ALTER TABLE sessions ADD COLUMN pause_s REAL NOT NULL DEFAULT 0")
         self.db.commit()
         import ledger
         self.ledger = ledger.Ledger(self)
@@ -144,14 +147,15 @@ class Store:
     def play_rate(self, env: str, window_s: float = 3600) -> dict:
         """Tempo za posledních `window_s` sekund HRANÍ (jde zpět přes sezení, pauzy mezi nimi se přeskakují)."""
         with self.lock:
-            sess = self.db.execute("SELECT start_ts, end_ts FROM sessions WHERE env=? ORDER BY start_ts DESC",
+            sess = self.db.execute("SELECT start_ts, end_ts, pause_s FROM sessions WHERE env=? ORDER BY start_ts DESC",
                                    (env,)).fetchall()
             secs, net = 0.0, 0
-            for s, e in sess:  # živé sezení: end_ts drží heartbeat
+            for s, e, pause in sess:  # živé sezení: end_ts drží heartbeat
                 e = max(e or s, s)
-                lo = max(s, e - (window_s - secs))
+                play = max(0.0, 1 - (pause or 0) / (e - s)) if e > s else 1.0  # podíl hraní (bez menu), přibližně
+                lo = max(s, e - (window_s - secs) / max(play, 0.05))
                 if e > lo:
-                    secs += e - lo
+                    secs += (e - lo) * play
                     net += self.db.execute("SELECT COALESCE(SUM(diff), 0) FROM balance WHERE env=? AND kind='tx' "
                                            "AND ts >= ? AND ts <= ?", (env, lo, e + 60)).fetchone()[0]
                 if secs >= window_s - 1:
@@ -189,7 +193,8 @@ class Store:
                 "SELECT id, end_ts FROM sessions WHERE env=? ORDER BY end_ts DESC LIMIT 1", (env,)
             ).fetchone()
             if last and ts - last[1] <= SESSION_MERGE_S:
-                sid = last[0]
+                sid = last[0]  # navázání po výpadku – mezera se nepočítá jako hraní
+                self.db.execute("UPDATE sessions SET pause_s = pause_s + ? WHERE id=?", (max(0.0, ts - last[1]), sid))
             else:
                 sid = self.db.execute(
                     "INSERT INTO sessions(env, start_ts, end_ts, start_value, end_value) VALUES (?,?,?,?,?)",
@@ -218,9 +223,11 @@ class Store:
             self._touch(sid, ts, value)
             self.db.commit()
 
-    def touch(self, sid: int, ts: float | None = None):
+    def touch(self, sid: int, ts: float | None = None, pause: float = 0):
         with self.lock:
             self._touch(sid, ts or time.time())
+            if pause > 0:
+                self.db.execute("UPDATE sessions SET pause_s = pause_s + ? WHERE id=?", (pause, sid))
             self.db.commit()
 
     def resolve_wipe(self, row_id: int, is_wipe: bool) -> bool:
@@ -282,13 +289,13 @@ class Store:
             sessions = [
                 {"id": r[0], "start": r[1], "end": r[2], "start_value": r[3], "end_value": r[4],
                  "income": r[5], "expense": r[6], "net": r[5] + r[6], "tx": r[7], "wipe": bool(r[8]),
-                 "live": r[0] == live_sid}
+                 "live": r[0] == live_sid, "play": max(0.0, r[2] - r[1] - r[9])}
                 for r in q("""
                     SELECT s.id, s.start_ts, s.end_ts, s.start_value, s.end_value,
                            COALESCE(SUM(CASE WHEN b.kind='tx' AND b.diff > 0 THEN b.diff END), 0),
                            COALESCE(SUM(CASE WHEN b.kind='tx' AND b.diff < 0 THEN b.diff END), 0),
                            COUNT(CASE WHEN b.kind='tx' THEN 1 END),
-                           MAX(CASE WHEN b.kind='wipe' THEN 1 ELSE 0 END)
+                           MAX(CASE WHEN b.kind='wipe' THEN 1 ELSE 0 END), s.pause_s
                     FROM sessions s LEFT JOIN balance b ON b.session_id = s.id
                     WHERE s.env=? GROUP BY s.id ORDER BY s.start_ts DESC LIMIT 30""", (env,))
             ]
@@ -366,6 +373,7 @@ class Collector(threading.Thread):
         self.game_env = None    # běžící StarCitizen.exe (LIVE/PTU…), i když telemetrie neodpovídá
         self.game_since = None  # od kdy tak běží
         self.logwatch = None
+        self.in_menu = False  # nastavuje logwatch podle Game.log (gamerules ≠ SC_Default = menu / Arena Commander)
 
     def off(self) -> frozenset:
         """Funkce, které nesedí se schématem hry -> vypnuté."""
@@ -428,7 +436,9 @@ class Collector(threading.Thread):
                             committed = bal
 
                 if self.sid is not None and now - last_beat >= HEARTBEAT_S:
-                    self.store.touch(self.sid, now)
+                    # v hlavním menu (Game.log: gamerules SC_Frontend) běží telemetrie dál, ale nehraje se -> pauza
+                    pause = now - last_beat if last_beat and self.in_menu else 0
+                    self.store.touch(self.sid, now, pause)
                     last_beat = now
 
     def run(self):

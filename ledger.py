@@ -25,7 +25,7 @@ EVENT_CATEGORY = {
     "tdd_buy": "tdd", "tdd_sell": "tdd", "vehicle_buy": "vehicle", "rental": "vehicle", "shop_buy": "shop",
     "shop_sell": "sell", "reward": "contract", "contract_done": "contract",
     "claim": "service", "fuel_up": "service", "cm_up": "service", "asop": "service", "food": "shop",
-    "refinery_sell": "mining",
+    "refinery_sell": "mining", "refinery_open": "mining", "refuel_done": "contract",
 }
 FOOD_WINDOW_S, FOOD_MAX = 10, 2000  # stánek: platba do 10 s od jídla/pití v ruce, max. 2000 aUEC
 BUY_TYPES = {"shop_buy", "vehicle_buy", "tdd_buy", "rental"}
@@ -33,7 +33,8 @@ CTA_CZ, CTA_REWARD = "VOLÁNÍ DO ZBRANĚ", 500  # kontrakt Call to Arms: 500 aU
 SERVICE_LABEL = "Servis lodi (palivo / munice)"  # platba na plošině je jedna za palivo i munici dohromady
 HINT_LABELS = {"claim": "Pojistka (claim)", "fuel_up": SERVICE_LABEL, "cm_up": SERVICE_LABEL,
                "asop": "Terminál ASOP (claim / rafinace / pojistka)",  # terminál ASOP i rafinérie načítají seznam lodí
-               "refinery_sell": "Rafinérie: prodej"}
+               "refinery_sell": "Rafinérie: prodej", "refinery_open": "Rafinérie: zakázka"}
+REFINERY_JOB_S = 300  # platba za zakázku rafinace přichází do 5 min po otevření terminálu (49 s / 3 min 23 s)
 
 MATCH_BEFORE_S = 90     # událost z logu může předcházet změně zůstatku
 MATCH_AFTER_S = 20
@@ -154,6 +155,8 @@ class Ledger:
         if typ in ("shop_buy", "shop_sell", "vehicle_buy"):
             name = names.get(item) or pretty(item)
             return name + (f" ×{qty:g}" if qty and qty > 1 else "")
+        if typ == "refuel_done":
+            return f"Tankování: {item}"
         if typ == "rental":
             return f"Pronájem: {ship_name(item)}" + (f" ({qty:g} d)" if qty else "")
         if typ == "reward":
@@ -243,6 +246,15 @@ class Ledger:
                         self._assign(tx_id, f, "shop", self.describe(f[0], names), "derived")
                         continue
 
+                if diff > 0 and now - ts >= FINAL_AFTER_S:  # tankovací kontrakt: platba za dotankovanou loď
+                    r = self._events(
+                        "SELECT id, ts, type, item, shop, kiosk, qty, amount FROM events WHERE env=? "
+                        "AND type='refuel_done' AND balance_id IS NULL AND ts BETWEEN ? AND ? ORDER BY ABS(ts - ?) LIMIT 1",
+                        (env, ts - 15, ts + 15, ts))
+                    if r:
+                        self._assign(tx_id, r, "contract", self.describe(r[0], names), "derived")
+                        continue
+
                 if diff > 0 and now - ts >= FINAL_AFTER_S:  # prodej rafinérii (částka v logu není, jen požadavek)
                     r = self._events(
                         "SELECT id, ts, type, item, shop, kiosk, qty, amount FROM events WHERE env=? "
@@ -252,14 +264,22 @@ class Ledger:
                         self._assign(tx_id, r, "mining", HINT_LABELS["refinery_sell"], "derived")
                         continue
 
-                if diff < 0 and now - ts >= FINAL_AFTER_S:  # odvození z telemetrie / claimu
-                    h = self._events(
-                        "SELECT id, ts, type, item, shop, kiosk, qty, amount FROM events WHERE env=? "
-                        "AND type IN ('claim','fuel_up','cm_up','asop') AND balance_id IS NULL AND ts BETWEEN ? AND ? "
-                        "ORDER BY ABS(ts - ?) LIMIT 1",
-                        (env, ts - 180, ts + 30, ts))
+                if diff < 0 and now - ts >= FINAL_AFTER_S:  # odvození z telemetrie / claimu / rafinérie
+                    q = ("SELECT id, ts, type, item, shop, kiosk, qty, amount FROM events WHERE env=? "
+                         "AND type IN ({}) AND balance_id IS NULL AND ts BETWEEN ? AND ? ORDER BY ABS(ts - ?) LIMIT 1")
+                    # pořadí: servis na plošině / claim -> zakázka rafinace (do 5 min po otevření terminálu
+                    # rafinérie; terminál zapíše i stejný řádek jako ASOP) -> obecný terminál ASOP
+                    h = self._events(q.format("'claim','fuel_up','cm_up'"), (env, ts - 180, ts + 30, ts))
                     if h:
                         self._assign(tx_id, h, "service", HINT_LABELS[h[0]["type"]], "derived")
+                        continue
+                    r = self._events(q.format("'refinery_open'"), (env, ts - REFINERY_JOB_S, ts + 10, ts))
+                    if r:
+                        self._assign(tx_id, r, "mining", HINT_LABELS["refinery_open"], "derived")
+                        continue
+                    h = self._events(q.format("'asop'"), (env, ts - 180, ts + 30, ts))
+                    if h:
+                        self._assign(tx_id, h, "service", HINT_LABELS["asop"], "derived")
             self.db.commit()
 
     # ------------------------------------------------------------ čtení

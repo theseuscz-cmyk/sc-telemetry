@@ -126,6 +126,7 @@ _EXACT_EN = {
     "Terminál ASOP (claim / rafinace / pojistka)": "ASOP terminal (claim / refining / insurance)",
     "Pojistka / claim (terminál ASOP)": "ASOP terminal (claim / refining / insurance)",
     "Rafinérie: prodej": "Refinery: sale",
+    "Rafinérie: zakázka": "Refinery: work order",
     "Palivo": "Fuel",
     "Munice / protiopatření": "Ammo / countermeasures",
 }
@@ -140,6 +141,8 @@ def _one(part: str) -> str:
         return "Food: " + part[7:]
     if part.startswith("Pití: "):
         return "Drink: " + part[6:]
+    if part.startswith("Tankování: "):
+        return "Refuelling: " + part[11:]
     if part.startswith("Pronájem: "):
         return "Rental: " + part[10:]
     m = _TDD.match(part)

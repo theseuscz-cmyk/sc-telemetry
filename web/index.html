@@ -280,7 +280,8 @@ const hms = ts => new Date(ts * 1000).toLocaleTimeString(locale());
 const dayShort = ts => new Date(ts * 1000).toLocaleDateString(locale(), {day: "numeric", month: "numeric"});
 const dayLong = ts => new Date(ts * 1000).toLocaleDateString(locale(), {weekday: "short", day: "numeric", month: "numeric"});
 const dur = s => { const m = Math.round(s / 60); return m < 60 ? `${m} ${t("unit.min")}` : `${Math.floor(m / 60)} ${t("unit.h")} ${String(m % 60).padStart(2, "0")} ${t("unit.min")}`; };
-const perHour = s => (s.end - s.start) >= 600 ? Math.round(s.net / ((s.end - s.start) / 3600)) : null;
+const played = s => s.play ?? (s.end - s.start);  // herní čas sezení bez menu / výpadků
+const perHour = s => played(s) >= 600 ? Math.round(s.net / (played(s) / 3600)) : null;
 const el = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent && parent.appendChild(e); return e; };
 const post = (url, body) => fetch(url, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
 
@@ -484,7 +485,7 @@ function drawSessionBars(d) {
   const ss = d.sessions.slice().reverse();
   const items = ss.map((s, i) => {
     const ph = perHour(s);
-    return {i, v: s.net, tip: `${deltaB(s.net)}${s.live ? t("chart.playing") : ""}<br>${dayLong(s.start)} ${hm(s.start)}–${hm(s.end)} (${dur(s.end - s.start)})`
+    return {i, v: s.net, tip: `${deltaB(s.net)}${s.live ? t("chart.playing") : ""}<br>${dayLong(s.start)} ${hm(s.start)}–${hm(s.end)} (${dur(played(s))})`
       + `<br><span class="up">+${fmt.format(s.income)}</span> / <span class="down">−${fmt.format(-s.expense)}</span>` + (ph != null ? ` · ${signed(ph)} aUEC/h` : "")};
   });
   const step = Math.max(1, Math.ceil(ss.length / 10));
@@ -503,7 +504,7 @@ function drawTiles(d) {
   document.getElementById("seslabel").textContent = s && s.live ? t("tile.thisSession") : t("tile.lastSession");
   document.getElementById("secColA").textContent = s && s.live ? t("tile.thisSession") : t("tile.lastSession");
   setDelta("ses", s ? s.net : null);
-  document.getElementById("sessub").textContent = s ? (s.live ? t("tile.since", {time: hm(s.start), dur: dur(s.end - s.start)}) : `${dayLong(s.start)} · ${dur(s.end - s.start)}`) : "–";
+  document.getElementById("sessub").textContent = s ? (s.live ? t("tile.since", {time: hm(s.start), dur: dur(played(s))}) : `${dayLong(s.start)} · ${dur(played(s))}`) : "–";
   const c = d.combat || {};
   document.getElementById("combatTile").hidden = !c.kills_all && !c.deaths_all && !c.downed_all && !c.cta_active;
   document.getElementById("combatLabel").textContent = (s && s.live ? t("combat.thisSession") : t("combat.lastSession"))
@@ -535,13 +536,13 @@ function drawGoal(d, s) {
   document.querySelectorAll(".goal-rate button").forEach(b => b.classList.toggle("on", b.dataset.rate === mode));
   let net = 0, secs = 0, which;
   if (mode === "last3") {  // poslední 3 sezení (min. 10 min) dohromady
-    for (const x of d.sessions.filter(x => x.end - x.start >= 600).slice(0, 3)) { net += x.net; secs += x.end - x.start; }
+    for (const x of d.sessions.filter(x => played(x) >= 600).slice(0, 3)) { net += x.net; secs += played(x); }
     which = t("goal.rateLast3");
   } else if (mode === "hour") {  // posledních 60 min hraní (i přes konec předchozího sezení)
     ({net, secs} = d.hour_rate || {net: 0, secs: 0});
     which = t("goal.rateHour");
   } else {
-    if (s) { net = s.net; secs = s.end - s.start; }
+    if (s) { net = s.net; secs = played(s); }
     which = s && s.live ? t("goal.rateThis") : t("goal.rateLast");
   }
   if (secs < GOAL_MIN_S) { sub.textContent = t("goal.measuring"); return; }
@@ -642,7 +643,7 @@ function drawSessionTable(d) {
   tb.replaceChildren(...rows.map(s => {
     const tr = document.createElement("tr"); if (s.live) tr.className = "live";
     const ph = perHour(s);
-    tr.innerHTML = `<td class="l" data-live="${esc(t("ses.playingNow"))}">${dayLong(s.start)} ${hm(s.start)}${s.wipe ? ' <span class="tag">wipe</span>' : ""}</td><td>${dur(s.end - s.start)}</td>`
+    tr.innerHTML = `<td class="l" data-live="${esc(t("ses.playingNow"))}">${dayLong(s.start)} ${hm(s.start)}${s.wipe ? ' <span class="tag">wipe</span>' : ""}</td><td>${dur(played(s))}</td>`
       + `<td class="up">${s.income ? "+" + fmt.format(s.income) : "–"}</td><td class="down">${s.expense ? "−" + fmt.format(-s.expense) : "–"}</td>`
       + `<td class="${cls(s.net)}">${signed(s.net)}</td><td class="${cls(ph)}">${ph == null ? "–" : signed(ph)}</td>`;
     return tr;
