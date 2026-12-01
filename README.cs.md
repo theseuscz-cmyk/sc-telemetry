@@ -5,7 +5,10 @@
 > Fanouškovský projekt, bez vazby na Cloud Imperium Games. Star Citizen® je ochranná známka Cloud Imperium
 > Rights LLC. Aplikace jen čte data, která hra sama nabízí na tvém počítači – nic neposílá ven a do hry nezasahuje.
 
-![SC Telemetry – přehled zůstatku, sekcí, sezení, cíle a pronájmů lodí](docs/live.gif)
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/dashboard-light.jpg">
+  <img alt="SC Telemetry – přehled zůstatku, sekcí, sezení, cíle a pronájmů lodí" src="docs/live.gif">
+</picture>
 
 ## Instalace
 
