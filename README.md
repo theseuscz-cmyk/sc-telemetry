@@ -6,6 +6,8 @@
 > Rights LLC. The app only reads data the game itself offers on your PC – it sends nothing anywhere and
 > doesn't touch the game.
 
+![SC Telemetry dashboard – live balance, sections, sessions, savings goal and ship rentals](docs/live.gif)
+
 A small Windows tray app that tracks your **aUEC balance** from the game's local telemetry and works out
 **where the money came from and went** by reading `Game.log`:
 
@@ -23,6 +25,8 @@ A small Windows tray app that tracks your **aUEC balance** from the game's local
   manual entry too)
 - dark / light theme, **English / Czech** UI, opens on your second monitor when the game starts
   (single monitor: click the tray icon)
+
+![TDD overview – profit per commodity, trade runs, routes, price history and unsold cargo](docs/tdd.jpg)
 
 ## Install
 
