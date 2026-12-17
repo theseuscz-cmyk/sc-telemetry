@@ -606,6 +606,10 @@ def make_handler(store: Store, collector: Collector):
                 self.send(200, json.dumps({**load_resources(), "lang": i18n.get_lang()}).encode(), "application/json")
             elif path == "/blueprinty":
                 self.send(200, (ROOT / "web" / "blueprints.html").read_bytes(), "text/html; charset=utf-8")
+            elif path == "/api/blueprints/names":
+                self.send(200, json.dumps({"names": store.ledger.item_names()}).encode(), "application/json")
+            elif path == "/api/blueprints/catalog":
+                self.send(200, json.dumps({"items": store.ledger.bp_catalog()}).encode(), "application/json")
             elif path == "/api/blueprints":
                 from urllib.parse import parse_qs
                 env = parse_qs(query).get("env", [None])[0] or build_state(store, collector, None, HOUR)["env"]
@@ -663,14 +667,25 @@ def make_handler(store: Store, collector: Collector):
                     ok = False
                 self.send(200 if ok else 400, json.dumps({"ok": ok}).encode(), "application/json")
                 return
-            if self.path == "/api/blueprints":  # {key, text}: poznámka k blueprintu (prázdný text = smazat)
+            if self.path == "/api/blueprints":
+                # {key, text}: poznámka (prázdný text = smazat) | {add: název} / {delete: název}: ručně přidaný blueprint
                 try:
                     body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
-                    store.ledger.set_bp_note(str(body["key"]), str(body.get("text") or ""))
-                    ok = True
+                    env = body.get("env") or build_state(store, collector, None, HOUR)["env"]
+                    added = 0
+                    if "add_many" in body:
+                        added = store.ledger.bp_add_many(env, [str(n) for n in body["add_many"]])
+                        ok = True
+                    elif "add" in body:
+                        ok = store.ledger.bp_add_manual(env, str(body["add"]))
+                    elif "delete" in body:
+                        ok = store.ledger.bp_delete_manual(env, str(body["delete"]))
+                    else:
+                        store.ledger.set_bp_note(str(body["key"]), str(body.get("text") or ""))
+                        ok = True
                 except Exception:  # noqa: BLE001
                     ok = False
-                self.send(200 if ok else 400, json.dumps({"ok": ok}).encode(), "application/json")
+                self.send(200 if ok else 400, json.dumps({"ok": ok, "added": added if ok else 0}).encode(), "application/json")
                 return
             if self.path == "/api/lang":
                 try:

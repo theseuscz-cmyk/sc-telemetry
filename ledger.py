@@ -13,6 +13,7 @@ Kategorie (balance.category):
 
 Zdroj (balance.source): log = fakticky spárováno s Game.log, derived = odvozeno z telemetrie, manual = ručně.
 """
+import re
 import time
 from itertools import combinations
 
@@ -88,6 +89,9 @@ class Ledger:
             self.db.execute("ALTER TABLE expeditions ADD COLUMN trigger TEXT")  # čeká na událost z logu (start = čas nastavení)
         if "qty" not in [r[1] for r in self.db.execute("PRAGMA table_info(writeoffs)")]:
             self.db.execute("ALTER TABLE writeoffs ADD COLUMN qty REAL")  # NULL = celý náklad
+        if "manual" not in [r[1] for r in self.db.execute("PRAGMA table_info(blueprints)")]:
+            # 1 = přidaný ručně (výchozí blueprinty hra do logu nezapíše); jde smazat, z logu ne
+            self.db.execute("ALTER TABLE blueprints ADD COLUMN manual INTEGER NOT NULL DEFAULT 0")
         self.db.commit()
 
     # ------------------------------------------------------------ blueprinty (HUD „Received Blueprint: …“)
@@ -96,14 +100,55 @@ class Ledger:
         with self.lock:
             for name, ts in items:
                 self.db.execute("INSERT INTO blueprints(env, name, ts) VALUES (?,?,?) "
-                                "ON CONFLICT(env, name) DO UPDATE SET ts=MIN(ts, excluded.ts)", (env, name, ts))
+                                "ON CONFLICT(env, name) DO UPDATE SET ts=MIN(ts, excluded.ts), manual=0", (env, name, ts))
             self.db.commit()
 
+    def bp_add_manual(self, env: str, name: str) -> bool:
+        """Ručně přidaný blueprint (False = prázdný název nebo už je v seznamu)."""
+        name = " ".join(str(name).replace("\xa0", " ").split())[:100]
+        if not name:
+            return False
+        with self.lock:
+            cur = self.db.execute("INSERT OR IGNORE INTO blueprints(env, name, ts, manual) VALUES (?,?,?,1)",
+                                  (env, name, time.time()))
+            self.db.commit()
+            return cur.rowcount == 1
+
+    def bp_delete_manual(self, env: str, name: str) -> bool:
+        """Smaže jen ručně přidaný blueprint – ty z logu zůstanou."""
+        with self.lock:
+            cur = self.db.execute("DELETE FROM blueprints WHERE env=? AND name=? AND manual=1", (env, name))
+            self.db.commit()
+            return cur.rowcount == 1
+
     def blueprints(self, env: str) -> list:
-        """[{name, ts, type}] – type = typ předmětu ze hry (assets/item_types.json), jinak None."""
-        types = self.item_types()
-        return [{"name": r[0], "ts": r[1], "type": types.get(r[0].lower())} for r in
-                self.db.execute("SELECT name, ts FROM blueprints WHERE env=? ORDER BY ts DESC", (env,))]
+        """[{name, ts, type}] – type = typ předmětu ze hry (assets/item_types.json), jinak None.
+        Název „@item_Name…“ (hra neměla text) se přeloží; předpona třídy komponenty z komunitních
+        překladů („Civ/1/A Gelid“) zůstane v názvu, typ se hledá bez ní."""
+        t = self.item_types()
+        types, keys = t.get("types", {}), t.get("keys", {})
+        out = []
+        for name, ts, manual in self.db.execute("SELECT name, ts, manual FROM blueprints WHERE env=? ORDER BY ts DESC", (env,)):
+            name = keys.get(name.lower(), name) if name.startswith("@") else name
+            bare = re.sub(r"^[A-Za-z]{3,4}/\d/[A-Z]\s+", "", name).lower()
+            out.append({"name": name, "ts": ts, "type": types.get(bare), "manual": bool(manual)})
+        return out
+
+    @classmethod
+    def bp_catalog(cls) -> list:
+        """Všechny vyrobitelné blueprinty ze hry: [{name, cat, type}] (cat = kategorie fabrikátoru)."""
+        t = cls.item_types()
+        types = t.get("types", {})
+        return [{"name": n, "cat": c, "type": types.get(n.lower())} for n, c in t.get("craftable", {}).items()]
+
+    def bp_add_many(self, env: str, names) -> int:
+        """Hromadné ruční přidání (z katalogu) – vrátí počet skutečně přidaných."""
+        return sum(self.bp_add_manual(env, n) for n in list(names)[:2000])
+
+    @classmethod
+    def item_names(cls) -> list:
+        """Názvy předmětů ze hry pro našeptávání při ručním přidání blueprintu."""
+        return sorted(set(cls.item_types().get("keys", {}).values()), key=str.lower)
 
     def bp_notes(self) -> dict:
         """Poznámky k blueprintům: klíč = název blueprintu, u zbroje „sada varianta“ (řádek mřížky)."""

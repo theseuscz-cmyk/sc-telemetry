@@ -90,6 +90,28 @@ function toggleTheme() { const t = document.documentElement.dataset.theme === "d
   td.nm > .note.none { position: absolute; right: 0; top: 5px; }
   mark { background: var(--sel); color: inherit; border-radius: 3px; }
   .empty { color: var(--ink-2); padding: 24px 0; text-align: center; }
+  .tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  button.add { font: inherit; font-size: 13px; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--axis);
+               background: var(--page); color: var(--ink); cursor: pointer; }
+  button.add:hover { border-color: var(--accent); color: var(--accent); }
+  .addrow { display: none; gap: 8px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
+  .addrow.on { display: flex; }
+  .addrow input { width: 340px; }
+  .addrow .msg { color: var(--ink-2); font-size: 12px; }
+  .man { font-size: 11px; color: var(--ink-2); border: 1px solid var(--axis); border-radius: 5px; padding: 0 4px; margin-left: 6px; }
+  .del { cursor: pointer; color: var(--ink-2); margin-left: 4px; padding: 0 3px; border-radius: 4px; }
+  .del:hover { color: var(--bad); background: var(--page); }
+  tr:not(:hover) .del { visibility: hidden; }
+  #catCard[hidden] { display: none; }
+  .catbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+  .catbar select { font: inherit; font-size: 13px; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--axis);
+                   background: var(--page); color: var(--ink); }
+  .catlist { max-height: 420px; overflow-y: auto; border-top: 1px solid var(--grid); }
+  .catlist label { display: flex; gap: 8px; align-items: center; padding: 3px 4px; cursor: pointer; font-size: 14px; }
+  .catlist label:hover { background: var(--sel); }
+  .catlist .grp { color: var(--ink-2); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; padding: 8px 4px 2px; }
+  .catlist .none { color: var(--ink-2); padding: 16px 4px; }
+  td.p .ok.man { border: 0; margin: 0; padding: 0; font-size: inherit; color: var(--accent); cursor: pointer; }
 </style>
 </head>
 <body>
@@ -105,9 +127,30 @@ function toggleTheme() { const t = document.documentElement.dataset.theme === "d
   <section class="card">
     <div class="toolbar">
       <h2 data-i18n="bp.recent" style="margin:0">Naposledy získané</h2>
-      <input class="search" id="q" type="search" data-i18n-placeholder="bp.search" placeholder="Hledat blueprint…">
+      <div class="tools">
+        <input class="search" id="q" type="search" data-i18n-placeholder="bp.search" placeholder="Hledat blueprint…">
+        <button class="add" id="addBtn" data-i18n="bp.add" data-i18n-title="bp.addTitle" title="">+ Přidat</button>
+        <button class="add" id="catBtn" data-i18n="bp.catBtn" data-i18n-title="bp.catTitle" title="">Doplnit z katalogu</button>
+      </div>
+    </div>
+    <div class="addrow" id="addRow">
+      <input class="search" id="addIn" list="bpNames" autocomplete="off" data-i18n-placeholder="bp.addPh" placeholder="Název blueprintu">
+      <datalist id="bpNames"></datalist>
+      <button class="add" id="addOk" data-i18n="bp.addOk">Přidat</button>
+      <span class="msg" id="addMsg" data-i18n="bp.addHint"></span>
     </div>
     <div class="recent" id="recent" style="margin-top:8px"></div>
+  </section>
+  <section class="card" id="catCard" hidden>
+    <div class="catbar">
+      <h2 data-i18n="bp.catH" style="margin:0">Katalog blueprintů ze hry</h2>
+      <select id="catSel"></select>
+      <input class="search" id="catQ" type="search" data-i18n-placeholder="bp.search" placeholder="Hledat…">
+      <button class="add" id="catAll" data-i18n="bp.catAll">Vybrat vše</button>
+      <button class="add" id="catAdd"></button>
+      <span class="hint" id="catMsg" data-i18n="bp.catHint"></span>
+    </div>
+    <div class="catlist" id="catList"></div>
   </section>
   <div id="body"></div>
 </main>
@@ -136,7 +179,10 @@ const catOf = i => ((i.type && TYPE_CATS.find(([, rx]) => rx.test(i.type)))
   || CATS.find(([, rx]) => rx.test(i.name)) || ["other"])[0];
 // mřížka zbroje jen pro díly zbroje (lodní součástka „… Core …“ do ní nepatří)
 const armorMatch = i => (!i.type || /Armor|Helmet|Utility/.test(i.type)) && i.name.match(ARMOR);
-let items = [], notes = {}, last = "", editing = null;
+let items = [], notes = {}, last = "", editing = null, envNow = null;
+const post = body => fetch("/api/blueprints", {method: "POST", headers: {"Content-Type": "application/json"},
+                                               body: JSON.stringify({env: envNow, ...body})});
+const delBtn = i => i.manual ? `<span class="del" data-del="${esc(i.name)}" title="${esc(t("bp.del"))}">×</span>` : "";
 const rowKey = m => m[1] + (m[3] ? " " + m[3] : "");  // poznámka u zbroje patří řádku mřížky (sada + varianta)
 function noteHtml(key, q, compact) {  // compact: prázdná poznámka jen jako ✎ (seznamy – nezalamovat názvy)
   if (editing === key) return `<input class="noteIn" data-key="${esc(key)}" value="${esc(notes[key] || "")}" placeholder="${esc(t("bp.notePh"))}">`;
@@ -149,7 +195,7 @@ const opened = new Set(JSON.parse(localStorage.getItem("bpOpen") || "[]"));  // 
 const sec = (k, q, title, n, inner) => `<details class="card" data-k="${k}"${q || opened.has(k) ? " open" : ""}>`
   + `<summary><h2>${title}<span class="n">${n}</span></h2></summary>${inner}</details>`;
 
-function onLangChange() { draw(); }
+function onLangChange() { draw(); drawCatalog(); }
 const day = ts => new Date(ts * 1000).toLocaleDateString(locale(), {day: "numeric", month: "numeric", year: "2-digit"});
 function hl(s, q) {
   if (!q) return esc(s);
@@ -162,7 +208,8 @@ async function load() {
   const d = await (await fetch("/api/blueprints")).json();
   syncLang(d.lang);
   const key = JSON.stringify([d.items, d.notes]);
-  if (key !== last && editing === null) { last = key; items = d.items; notes = d.notes || {}; draw(); }
+  envNow = d.env;
+  if (key !== last && editing === null) { last = key; items = d.items; notes = d.notes || {}; draw(); drawCatalog(); }
 }
 
 function draw() {
@@ -193,7 +240,10 @@ function draw() {
       + rows.map((r, n) => `<tr${n && rows[n - 1].set !== r.set ? ' class="first"' : ""}>`
         + `<td class="set">${n && rows[n - 1].set === r.set ? "" : hl(r.set, q)}</td>`
         + `<td class="var">${r.variant ? hl(r.variant, q) : esc(t("bp.base"))}</td>`
-        + PIECES.map(p => `<td class="p">${r.p[p] ? `<span class="ok" title="${esc(r.p[p].name)} · ${day(r.p[p].ts)}">✓</span>` : '<span class="no">·</span>'}</td>`).join("")
+        + PIECES.map(p => { const i = r.p[p];
+            return `<td class="p">${!i ? '<span class="no">·</span>' : i.manual
+              ? `<span class="ok man" data-del="${esc(i.name)}" title="${esc(i.name)} · ${esc(t("bp.manual"))} · ${esc(t("bp.del"))}">✓</span>`
+              : `<span class="ok" title="${esc(i.name)} · ${day(i.ts)}">✓</span>`}</td>`; }).join("")
         + `<td class="cnt">${Object.keys(r.p).length}/4</td><td class="nt">${noteHtml(r.key, q)}</td></tr>`).join("")
       + `</tbody></table>`);
   }
@@ -203,7 +253,7 @@ function draw() {
         `<table><tbody>${rest[k].sort((a, b) => (a.type || "").localeCompare(b.type || "") || a.name.localeCompare(b.name)).map((i, n, a) =>
           // typ ze hry jako mezititulek skupiny (seznam je podle něj seřazený)
           (i.type && i.type !== (a[n - 1] || {}).type ? `<tr class="grp"><td colspan="2">${hl(i.type, q)}</td></tr>` : "")
-          + `<tr><td class="nm">${hl(i.name, q)}${notes[i.name] || editing === i.name
+          + `<tr><td class="nm">${hl(i.name, q)}${i.manual ? `<span class="man">${esc(t("bp.manual"))}</span>` + delBtn(i) : ""}${notes[i.name] || editing === i.name
             ? `<span class="note-line">${noteHtml(i.name, q)}</span>` : " " + noteHtml(i.name, q, true)}</td><td class="d">${day(i.ts)}</td></tr>`).join("")}</tbody></table>`)).join("") + `</div>`;
   }
   body.innerHTML = html;
@@ -226,6 +276,11 @@ function draw() {
     nIn.onkeydown = e => { if (e.key === "Enter") done(true); if (e.key === "Escape") done(false); };
     nIn.onblur = () => done(true);
   }
+  body.querySelectorAll("[data-del]").forEach(s => s.onclick = async e => {
+    e.preventDefault();
+    if (!confirm(t("bp.delConfirm", {name: s.dataset.del}))) return;
+    if ((await post({delete: s.dataset.del})).ok) { last = ""; load(); }
+  });
   body.querySelectorAll("details").forEach(d => d.ontoggle = () => {
     if (q) return;  // rozbalení kvůli hledání se neukládá
     d.open ? opened.add(d.dataset.k) : opened.delete(d.dataset.k);
@@ -234,6 +289,80 @@ function draw() {
 }
 
 document.getElementById("q").oninput = draw;
+
+// ruční přidání: výchozí blueprinty (a ty z doby před nejstarším logem) hra do logu nezapíše
+const addRow = document.getElementById("addRow"), addIn = document.getElementById("addIn"), addMsg = document.getElementById("addMsg");
+let namesLoaded = false;
+document.getElementById("addBtn").onclick = async () => {
+  addRow.classList.toggle("on");
+  if (!addRow.classList.contains("on")) return;
+  addIn.focus();
+  if (!namesLoaded) {
+    namesLoaded = true;
+    const d = await (await fetch("/api/blueprints/names")).json();
+    document.getElementById("bpNames").innerHTML = d.names.map(n => `<option value="${esc(n)}">`).join("");
+  }
+};
+async function addOne() {
+  const name = addIn.value.trim();
+  if (!name) return;
+  const r = await post({add: name});
+  addMsg.textContent = r.ok ? t("bp.added", {name}) : t("bp.addFail");
+  if (r.ok) { addIn.value = ""; last = ""; load(); }
+  addIn.focus();
+}
+document.getElementById("addOk").onclick = addOne;
+// katalog: všechny vyrobitelné blueprinty ze hry (Game2.dcb) bez těch, které už máš -> zaškrtnout a přidat
+let catalog = null;
+const picked = new Set();
+const bare = n => n.replace(/^[A-Za-z]{3,4}\/\d\/[A-Z]\s+/, "").toLowerCase();  // „Civ/1/A Gelid“ = „Gelid“
+function catLabel(c) {
+  const m = c.match(/^Vehicle(Component|Weapons)S(\d)$/);
+  return m ? t("bp.cc." + m[1], {s: m[2]}) : t("bp.cc." + c);
+}
+function drawCatalog() {
+  if (!catalog) return;
+  const owned = new Set(items.map(i => bare(i.name)));
+  const left = catalog.filter(c => !owned.has(bare(c.name)));
+  const sel = document.getElementById("catSel"), prev = sel.value;
+  const cats = [...new Set(catalog.map(c => c.cat))];
+  sel.innerHTML = cats.map(c => `<option value="${esc(c)}">${esc(catLabel(c))} (${left.filter(x => x.cat === c).length})</option>`).join("");
+  sel.value = cats.includes(prev) ? prev : cats[0];
+  const q = document.getElementById("catQ").value.trim().toLowerCase();
+  const shown = left.filter(c => c.cat === sel.value && (!q || c.name.toLowerCase().includes(q) || (c.type || "").toLowerCase().includes(q)))
+    .sort((a, b) => (a.type || "").localeCompare(b.type || "") || a.name.localeCompare(b.name));
+  for (const n of [...picked]) if (owned.has(bare(n))) picked.delete(n);
+  document.getElementById("catList").innerHTML = shown.length ? shown.map((c, n, a) =>
+      (c.type && c.type !== (a[n - 1] || {}).type ? `<div class="grp">${esc(c.type)}</div>`
+        : !n && !c.type && a.some(x => x.type) ? `<div class="grp">${esc(t("bp.cat.other"))}</div>` : "")
+      + `<label><input type="checkbox" data-n="${esc(c.name)}"${picked.has(c.name) ? " checked" : ""}>${hl(c.name, q)}</label>`).join("")
+    : `<div class="none">${esc(t("bp.catNone"))}</div>`;
+  document.querySelectorAll("#catList input").forEach(b => b.onchange = () => {
+    b.checked ? picked.add(b.dataset.n) : picked.delete(b.dataset.n); catCount(); });
+  catCount();
+}
+const catCount = () => { const b = document.getElementById("catAdd"); b.textContent = t("bp.catAdd", {n: picked.size}); b.disabled = !picked.size; };
+document.getElementById("catBtn").onclick = async () => {
+  const card = document.getElementById("catCard");
+  card.hidden = !card.hidden;
+  if (!card.hidden && !catalog) catalog = (await (await fetch("/api/blueprints/catalog")).json()).items;
+  drawCatalog();
+};
+document.getElementById("catSel").onchange = drawCatalog;
+document.getElementById("catQ").oninput = drawCatalog;
+document.getElementById("catAll").onclick = () => {
+  const boxes = [...document.querySelectorAll("#catList input")], all = boxes.every(b => b.checked);
+  boxes.forEach(b => { b.checked = !all; !all ? picked.add(b.dataset.n) : picked.delete(b.dataset.n); });
+  catCount();
+};
+document.getElementById("catAdd").onclick = async () => {
+  if (!picked.size) return;
+  const r = await (await post({add_many: [...picked]})).json();
+  document.getElementById("catMsg").textContent = t("bp.catAdded", {n: r.added || 0});
+  picked.clear(); last = ""; await load(); drawCatalog();
+};
+
+addIn.onkeydown = e => { if (e.key === "Enter") addOne(); if (e.key === "Escape") addRow.classList.remove("on"); };
 load();
 setInterval(load, 15000);  // nové blueprinty z logu + změna jazyka z tray menu
 </script>

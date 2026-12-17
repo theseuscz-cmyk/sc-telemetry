@@ -5,6 +5,21 @@
 - [ ] Zakázka rafinace bez otevření obchodu rafinérie se v logu neliší od terminálu ASOP (oba jen
       `OnRequestFetchVehicles`) -> 14. 12. se zařadila jako ASOP. Při příští rafinaci najít rozlišující řádek.
 
+## 0.13.2 (vydáno 17. 12. 2026)
+- [x] Blueprinty: název „@item_Name…“ (hra neměla text předmětu, 13. 11. u testera) se přeloží přes klíče
+      v `item_types.json` („keys“); předpona třídy komponenty z komunitního překladu („Civ/1/A Gelid“) zůstane
+      v názvu, typ se hledá bez ní.
+- [x] Blueprinty: ruční přidání (+ Přidat, našeptávání ~2300 názvů ze hry, `/api/blueprints/names`). Výchozí blueprinty
+      (T1 komponenty, NDB-30, FR-66… u testera ve fabrikátoru „Owned“) hra do logu nezapíše. Sloupec `blueprints.manual`;
+      smazat jde jen ruční, příchod z logu ruční značku zruší.
+- [x] Blueprinty: katalog „Doplnit z katalogu“ – všech ~1620 vyrobitelných blueprintů z Game2.dcb (CraftingBlueprintRecord
+      -> entityClass -> Localization.Name/Description -> global.ini), kategorie jako fabrikátor (zbroj, ruční zbraně,
+      lodní komponenty / zbraně S0–S6), ukazuje jen nevlastněné, zaškrtnout -> „Přidat vybrané“ (POST add_many).
+      Podnět: tester přišel o logy přejmenováním PTU -> LIVE (360 BP ve fabrikátoru, 155 v logu).
+      `dcb.py` = čtečka DataCore; `item_types.py` čte global.ini i Game2.dcb přímo z Data.p4k (~16 s).
+      Typy nově i pro názvy s klíčem `_SCItem` (elektrárny) a z popisu předmětu v DCB (2911 typů).
+      Známé: zásobníky s českým názvem z komunitního překladu se s katalogem nespárují (ukážou se jako nevlastněné).
+
 ## 0.13.1 (vydáno 17. 12. 2026)
 - [x] Blueprinty: kategorie podle typu předmětu ze hry („Item Type:“ v popisu v global.ini) -> `assets/item_types.json`
       (2267 názvů, `item_types.py`, po patchi přegenerovat). Lodní zbraně, součástky, těžba a nástroje, výstroj;
