@@ -5,6 +5,11 @@
 - [ ] Zakázka rafinace bez otevření obchodu rafinérie se v logu neliší od terminálu ASOP (oba jen
       `OnRequestFetchVehicles`) -> 14. 12. se zařadila jako ASOP. Při příští rafinaci najít rozlišující řádek.
 
+## 0.13.1 (vydáno 17. 12. 2026)
+- [x] Blueprinty: kategorie podle typu předmětu ze hry („Item Type:“ v popisu v global.ini) -> `assets/item_types.json`
+      (2267 názvů, `item_types.py`, po patchi přegenerovat). Lodní zbraně, součástky, těžba a nástroje, výstroj;
+      typ jako mezititulek. Podnět: hráč s 25 stranami ve fabrikátoru (NDB, Deadbolt, hlavy, štíty…) měl vše v Ostatní.
+
 ## 0.13.0 (vydáno 17. 12. 2026)
 - [x] Karta Rafinérie: odpočet zakázek rafinace. Hra dobu zakázky nezapisuje -> zaplacená zakázka se nabídne
       („zadat dobu“, opsat z terminálu), odpočty v tabulce `refinery_jobs`, upozornění prohlížeče po dokončení.

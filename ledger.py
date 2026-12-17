@@ -100,7 +100,9 @@ class Ledger:
             self.db.commit()
 
     def blueprints(self, env: str) -> list:
-        return [{"name": r[0], "ts": r[1]} for r in
+        """[{name, ts, type}] – type = typ předmětu ze hry (assets/item_types.json), jinak None."""
+        types = self.item_types()
+        return [{"name": r[0], "ts": r[1], "type": types.get(r[0].lower())} for r in
                 self.db.execute("SELECT name, ts FROM blueprints WHERE env=? ORDER BY ts DESC", (env,))]
 
     def bp_notes(self) -> dict:
@@ -151,6 +153,20 @@ class Ledger:
                 except (OSError, ValueError):
                     pass
         return cls._commodities
+
+    _item_types = None
+
+    @classmethod
+    def item_types(cls):
+        """Zobrazovaný název předmětu (malými) -> typ ze hry („Shield Generator“…), z global.ini přes item_types.py."""
+        if cls._item_types is None:
+            import json
+            from paths import RES
+            try:
+                cls._item_types = json.loads((RES / "assets" / "item_types.json").read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                cls._item_types = {}
+        return cls._item_types
 
     def names(self):
         """Ruční názvy mají přednost před staženými názvy komodit."""

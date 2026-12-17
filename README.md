@@ -31,7 +31,8 @@ A small Windows tray app that tracks your **aUEC balance** from the game's local
 - **expedition stopwatch**: named phases (e.g. mining, haul, refinery), optional start on hangar
   departure clearance, SCU at the end → SCU/h; refinery orders appear in the phase list by themselves
 - **blueprints** (`/blueprinty`): every blueprint you received, read from the log incl. older log backups;
-  armour as a set × piece grid, the rest by category, with your own notes
+  armour as a set × piece grid, the rest by the game's own item type (ship weapons, components, mining…),
+  with your own notes
 - **resources** (`/suroviny`): your own notes on where to find what
 - dark / light theme, **English / Czech** UI, opens on your second monitor when the game starts
   (single monitor: click the tray icon); cards that aren't in use fold into buttons

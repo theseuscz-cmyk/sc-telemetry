@@ -86,6 +86,7 @@ function toggleTheme() { const t = document.documentElement.dataset.theme === "d
   input.noteIn:focus { outline: none; }
   table.armor td.nt { width: 30%; }
   td.nm { position: relative; padding-right: 26px; }
+  tr.grp td { color: var(--ink-2); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; padding-top: 10px; border-bottom: 0; }
   td.nm > .note.none { position: absolute; right: 0; top: 5px; }
   mark { background: var(--sel); color: inherit; border-radius: 3px; }
   .empty { color: var(--ink-2); padding: 24px 0; text-align: center; }
@@ -120,6 +121,21 @@ const CATS = [  // pořadí = priorita; zbroj se řeší zvlášť (mřížka)
   ["weapon", /pistol|rifle|\bLMG\b|\bSMG\b|shotgun|sniper|launcher|\bcannon\b/i],
   ["clothing", /jacket|trousers|shirt|waistcoat|shoes|boots|pants|gloves|\bhat\b|hoodie|coat/i],
 ];
+// typ předmětu ze hry (assets/item_types.json, „Item Type“ z global.ini) má přednost před odhadem podle názvu
+const TYPE_CATS = [  // pořadí = priorita
+  ["ammo", /^(Magazine|Battery|Ammo)$/],
+  ["weapon", /^(Launcher|Grenade Launcher|Frag Pistol|Toy Pistol)$/],
+  ["shipweapon", /Cannon|Canon|Repeater|Gatling|Scattergun|Railgun|Rack|Rocket|Turret|Mount|PDC|Torpedo|Missile|Laser Beam|Bomb|Laser Mine/],
+  ["component", /Shield|Power Plant|Cooler|Quantum|Life Support|Radar|Computer|Jump Module|Burst Generator|Fuel Pod|Sensor|EMP/],
+  ["tools", /Mining|Salvage|Tractor|Towing|Fuel Nozzle|Multi-Tool|Scraper|Storage|RMC/],
+  ["weapon", /Pistol|SMG|Rifle|Shotgun|LMG|HMG|Knife|Crossbow|Grenade/],
+  ["gear", /Backpack|Undersuit|Suit|Helmet|Armor|Utility|Ammo Carrier|Medical|MedGel|Worksuit|Extinguisher|Camera/],
+];
+const LISTS = ["weapon", "ammo", "shipweapon", "component", "tools", "gear", "clothing", "other"];
+const catOf = i => ((i.type && TYPE_CATS.find(([, rx]) => rx.test(i.type)))
+  || CATS.find(([, rx]) => rx.test(i.name)) || ["other"])[0];
+// mřížka zbroje jen pro díly zbroje (lodní součástka „… Core …“ do ní nepatří)
+const armorMatch = i => (!i.type || /Armor|Helmet|Utility/.test(i.type)) && i.name.match(ARMOR);
 let items = [], notes = {}, last = "", editing = null;
 const rowKey = m => m[1] + (m[3] ? " " + m[3] : "");  // poznámka u zbroje patří řádku mřížky (sada + varianta)
 function noteHtml(key, q, compact) {  // compact: prázdná poznámka jen jako ✎ (seznamy – nezalamovat názvy)
@@ -153,21 +169,21 @@ function draw() {
   const q = document.getElementById("q").value.trim().toLowerCase();
   document.getElementById("count").textContent = t("bp.count", {n: items.length});
   const has = k => (notes[k] || "").toLowerCase().includes(q);
-  const shown = q ? items.filter(i => { const m = i.name.match(ARMOR);
-    return i.name.toLowerCase().includes(q) || has(i.name) || (m && has(rowKey(m))); }) : items;
+  const shown = q ? items.filter(i => { const m = armorMatch(i);
+    return i.name.toLowerCase().includes(q) || (i.type || "").toLowerCase().includes(q) || has(i.name) || (m && has(rowKey(m))); }) : items;
   document.getElementById("recent").innerHTML = items.slice(0, 6).map(i =>
     `<span class="chip">${esc(i.name)}<span class="d">${day(i.ts)}</span></span>`).join("");
   const body = document.getElementById("body");
   if (!shown.length) { body.innerHTML = `<section class="card"><div class="empty">${t(items.length ? "bp.noMatch" : "bp.empty")}</div></section>`; return; }
 
   // zbroj: sada × varianta -> díly
-  const sets = {}, rest = {ammo: [], weapon: [], clothing: [], other: []};
+  const sets = {}, rest = Object.fromEntries(LISTS.map(k => [k, []]));
   for (const i of shown) {
-    const m = i.name.match(ARMOR);
+    const m = armorMatch(i);
     if (m) {
       const k = m[1] + "\u0000" + (m[3] || "");
       (sets[k] ||= {set: m[1], variant: m[3] || "", key: rowKey(m), p: {}}).p[m[2]] = i;
-    } else rest[(CATS.find(([, rx]) => rx.test(i.name)) || ["other"])[0]].push(i);
+    } else rest[catOf(i)].push(i);
   }
   const rows = Object.values(sets).sort((a, b) => a.set.localeCompare(b.set) || (!!a.variant - !!b.variant) || a.variant.localeCompare(b.variant));
   let html = "";
@@ -181,11 +197,13 @@ function draw() {
         + `<td class="cnt">${Object.keys(r.p).length}/4</td><td class="nt">${noteHtml(r.key, q)}</td></tr>`).join("")
       + `</tbody></table>`);
   }
-  const lists = ["weapon", "ammo", "clothing", "other"].filter(k => rest[k].length);
+  const lists = LISTS.filter(k => rest[k].length);
   if (lists.length) {
     html += `<div class="grid" style="margin-top:12px">` + lists.map(k => sec(k, q, t("bp.cat." + k), rest[k].length,
-        `<table><tbody>${rest[k].sort((a, b) => a.name.localeCompare(b.name)).map(i =>
-          `<tr><td class="nm">${hl(i.name, q)}${notes[i.name] || editing === i.name
+        `<table><tbody>${rest[k].sort((a, b) => (a.type || "").localeCompare(b.type || "") || a.name.localeCompare(b.name)).map((i, n, a) =>
+          // typ ze hry jako mezititulek skupiny (seznam je podle něj seřazený)
+          (i.type && i.type !== (a[n - 1] || {}).type ? `<tr class="grp"><td colspan="2">${hl(i.type, q)}</td></tr>` : "")
+          + `<tr><td class="nm">${hl(i.name, q)}${notes[i.name] || editing === i.name
             ? `<span class="note-line">${noteHtml(i.name, q)}</span>` : " " + noteHtml(i.name, q, true)}</td><td class="d">${day(i.ts)}</td></tr>`).join("")}</tbody></table>`)).join("") + `</div>`;
   }
   body.innerHTML = html;

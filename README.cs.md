@@ -58,7 +58,7 @@ a na `http://localhost:8765` ukazuje:
 - **expedice**: stopky s pojmenovanými fázemi (těžba, převoz, rafinérie…), start hned nebo až po povolení
   k odletu z hangáru, na konci SCU → SCU/h; zakázky rafinace se do fází vloží samy,
 - **blueprinty** (`/blueprinty`): všechny získané blueprinty z logu (i ze starších záloh logu), zbroj jako
-  mřížka sada × díl, zbytek podle kategorií, k nim vlastní poznámky,
+  mřížka sada × díl, zbytek podle typu předmětu ze hry (lodní zbraně, součástky, těžba…), k nim vlastní poznámky,
 - **suroviny** (`/suroviny`): tvoje poznámky, kde co najdeš.
 
 Karty, které zrovna nic nedělají (cíl, pronájmy, rafinérie, expedice), se sbalí do tlačítek.
@@ -130,6 +130,7 @@ Test bez hry: `start.bat --mock` (falešná data, ukládá se zvlášť do `data
 - `dump_proto.py` – vytažení schématu z exe (po patchi spustit znovu, viz níže)
 - `paths.py` – kde jsou soubory aplikace a kde uživatelská data
 - `assets/commodities.json` – názvy komodit (Star Citizen Wiki API)
+- `assets/item_types.json` – typ předmětu podle názvu (kategorie blueprintů), z `global.ini` hry přes `item_types.py`
 - `data/auec.sqlite` – nasbíraná data (jen při běhu ze zdrojáků; nikdy se necommituje ani nebalí)
 
 ## Sestavení instalátoru
@@ -153,6 +154,12 @@ API není oficiálně zdokumentované a může se změnit. Aplikace to hlídá s
   se objevilo a kolik se jich podařilo přečíst. Když se formát změní, ukáže varování – zůstatek se počítá dál, jen
   změny z toho zdroje skončí v Nezařazených. Ukázka nepřečteného řádku se zapíše do `tray.log` v datové složce.
 - Varování se ukazují jako žlutý pruh na stránce a v tooltipu ikony; podrobnosti po najetí myší na stav připojení.
+
+Kategorie blueprintů (typ předmětu z `global.ini` hry) po patchi obnovíš takhle (potřebuje `pip install zstandard`):
+
+```
+.venv\Scripts\python item_types.py "C:\Program Files\Roberts Space Industries\StarCitizen\LIVE\Data.p4k"
+```
 
 Když něco nesedí, obnov schéma:
 
