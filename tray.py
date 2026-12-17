@@ -191,14 +191,17 @@ def main():
         icon.stop()
         srv.shutdown()
 
-    def set_mode(m):
-        def handler(icon, item):
-            store.set_mode(m)
-            logging.info("styl hry: %s", m)
-        return handler
+    def style_at(i):
+        styles = [{"id": "default", "name": "Default"}] + app.load_styles()
+        return styles[i] if i < len(styles) else None
 
-    def is_mode(m):
-        return lambda item: store.mode() == m
+    def pick_style(i):
+        def handler(icon, item):
+            st = style_at(i)
+            if st:
+                store.set_mode(st["id"])
+                logging.info("styl hry: %s", st["id"])
+        return handler
 
     def toggle_lang(icon, item):
         i18n.set_lang("en" if i18n.get_lang() == "cs" else "cs")
@@ -211,9 +214,11 @@ def main():
         menu=pystray.Menu(
             pystray.MenuItem(lambda item: T("tray.open"), open_page, default=True),
             pystray.Menu.SEPARATOR,
-            *[pystray.MenuItem(lambda item, label=label: f"{T('tray.style')}: {label}", set_mode(m),
-                               checked=is_mode(m), radio=True)
-              for m, label in (("default", "Default"), ("profit", "Profit"), ("fun", "For Fun"))],
+            # Default + až STYLES_MAX vlastních stylů – sloty se plní z data/styly.json při každém otevření menu
+            *[pystray.MenuItem(lambda item, i=i: f"{T('tray.style')}: {style_at(i)['name']}", pick_style(i),
+                               checked=lambda item, i=i: store.mode() == style_at(i)["id"], radio=True,
+                               visible=lambda item, i=i: style_at(i) is not None)
+              for i in range(app.STYLES_MAX + 1)],
             pystray.Menu.SEPARATOR,
             pystray.MenuItem(lambda item: T("tray.lang"), toggle_lang),
             pystray.MenuItem(lambda item: T("tray.quit"), quit_app),

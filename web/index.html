@@ -22,8 +22,7 @@ function toggleTheme() { const t = document.documentElement.dataset.theme === "d
     --good: #006c10; --bad: #dc3c3d;
     --warn-bg: #fff4d6; --warn-ink: #6b4a00; --warn-line: #fbb315;
     /* styl hry */
-    --m-default: #8a8a8a; --m-profit: #0aac23; --m-fun: #257de0;
-    --m-profit-bg: rgba(10,172,35,0.13); --m-fun-bg: rgba(37,125,224,0.13);
+    --m-default: #8a8a8a;
   }
   :root[data-theme="dark"] {
     color-scheme: dark;
@@ -34,8 +33,6 @@ function toggleTheme() { const t = document.documentElement.dataset.theme === "d
     --series: #338ced; --pos: #338ced; --neg: #eb6263;
     --good: #53c556; --bad: #eb6263;
     --warn-bg: #2e2508; --warn-ink: #fbd77a; --warn-line: #fbb315;
-    --m-fun: #338ced;
-    --m-profit-bg: rgba(10,172,35,0.20); --m-fun-bg: rgba(51,140,237,0.20);
   }
   * { box-sizing: border-box; }
   button.theme, button.lang { font: inherit; font-size: 14px; line-height: 1; cursor: pointer; border: 1px solid var(--axis);
@@ -59,6 +56,16 @@ function toggleTheme() { const t = document.documentElement.dataset.theme === "d
   .card.rent .rent-x { margin-left: auto; color: var(--ink-2); text-decoration: none; font-size: 16px; }
   .card.rent .soon .value { color: #d98a00; }
   .card.rent .over .value { color: var(--bad); }
+  .card.rent .done .value { color: var(--good); }
+  .card.exp button { font: inherit; cursor: pointer; border: 1px solid var(--axis); border-radius: 6px;
+    background: transparent; color: var(--ink); padding: 4px 10px; margin: 6px 6px 0 0; }
+  .card.exp button:hover { background: var(--grid); }
+  .card.exp table { width: auto; border-collapse: collapse; margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .card.exp td { padding: 2px 16px 2px 0; text-align: left; border: 0; }
+  .card.exp td.num { text-align: right; }
+  .card.exp tr.cur td { font-weight: 600; }
+  .card.exp details { margin-top: 6px; }
+  .card.exp summary { cursor: pointer; }
   :root[data-theme="dark"] button.theme::before { content: "☀"; }
   :root:not([data-theme="dark"]) button.theme::before { content: "☾"; }
   body { margin: 0; background: var(--page); color: var(--ink);
@@ -84,10 +91,20 @@ function toggleTheme() { const t = document.documentElement.dataset.theme === "d
   .modes .lbl { color: var(--ink-2); font-size: 13px; }
   .modes button { font: inherit; font-size: 13px; border-radius: 8px; padding: 3px 12px; cursor: pointer;
                   border: 1px solid var(--axis); background: var(--surface); color: var(--ink-2); }
-  .modes button[aria-pressed="true"] { color: #fff; font-weight: 600; border-color: transparent; }
-  .modes button[data-m="default"][aria-pressed="true"] { background: var(--m-default); }
-  .modes button[data-m="profit"][aria-pressed="true"] { background: var(--m-profit); }
-  .modes button[data-m="fun"][aria-pressed="true"] { background: var(--m-fun); }
+  .modes button[aria-pressed="true"] { font-weight: 600; border-color: transparent; }
+  .modes button.add { padding: 3px 9px; }
+  .sbar { display: inline-flex; width: 64px; height: 8px; border-radius: 4px; overflow: hidden; gap: 1px; vertical-align: 1px; background: var(--grid); }
+  .sbar i { display: block; height: 100%; }
+  #modeBtns { display: contents; }
+  .stylepop { position: absolute; z-index: 20; background: var(--surface); border: 1px solid var(--axis); border-radius: 10px;
+              box-shadow: 0 6px 20px rgba(0,0,0,.25); padding: 10px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .stylepop input[type=text] { font: inherit; font-size: 13px; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--axis);
+                               background: var(--surface); color: var(--ink); width: 150px; }
+  .stylepop input[type=color] { width: 34px; height: 28px; padding: 0 2px; border: 1px solid var(--axis); border-radius: 6px; background: var(--surface); cursor: pointer; }
+  .stylepop button { font: inherit; font-size: 13px; border-radius: 8px; padding: 3px 10px; cursor: pointer; border: 1px solid var(--axis); background: var(--surface); color: var(--ink); }
+  .stylepop button.del { color: var(--bad); }
+  .stylepop[hidden], .stylepop [hidden], .modes [hidden] { display: none; }
+  .stylepop .err { color: var(--bad); font-size: 12px; width: 100%; }
 
   a.navlink { color: var(--ink); text-decoration: none; font-size: 13px; border: 1px solid var(--axis); border-radius: 8px; padding: 3px 10px; background: var(--surface); }
   a.navlink:hover { background: var(--grid); }
@@ -114,8 +131,6 @@ function toggleTheme() { const t = document.documentElement.dataset.theme === "d
   .up { color: var(--good); } .down { color: var(--bad); } .muted { color: var(--ink-2); }
 
   .card { padding: 10px 16px 10px; }
-  .card.mode-profit { box-shadow: inset 0 3px 0 var(--m-profit); }
-  .card.mode-fun { box-shadow: inset 0 3px 0 var(--m-fun); }
   .card-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
   .card h2 { font-size: 15px; margin: 0; font-weight: 600; }
   .hint { color: var(--ink-2); font-size: 12px; } .hint a { color: inherit; } .hint a:hover { color: var(--ink); }
@@ -137,6 +152,14 @@ function toggleTheme() { const t = document.documentElement.dataset.theme === "d
   th { color: var(--ink-2); font-weight: 500; font-size: 12px; }
   td .small { color: var(--ink-2); font-size: 12px; }
   tr.live td:first-child::after { content: " ● " attr(data-live); color: #0aac23; font-size: 11px; }
+  .card[hidden], .card .fold[hidden] { display: none; }
+  .fold-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .fold-chips:empty { display: none; }
+  .fold-chips button { font: inherit; cursor: pointer; border: 1px solid var(--axis); border-radius: 999px;
+    background: var(--card, transparent); color: var(--ink-2); padding: 4px 12px; }
+  .fold-chips button:hover { color: var(--ink); background: var(--grid); }
+  .card .fold { margin-left: 8px; color: var(--ink-2); text-decoration: none; }
+  tr.total td { font-weight: 600; border-top: 2px solid var(--axis); border-bottom: 0; }
   tr.click { cursor: pointer; } tr.click:hover td { background: var(--page); }
   .tag { font-size: 11px; border: 1px solid var(--axis); border-radius: 6px; padding: 0 5px; color: var(--ink-2); white-space: nowrap; }
   .src { font-size: 10px; color: var(--ink-2); margin-left: 4px; }
@@ -160,11 +183,20 @@ function toggleTheme() { const t = document.documentElement.dataset.theme === "d
       <div class="seg" id="envs"></div>
       <div class="modes" id="modes">
         <span class="lbl" data-i18n="mode.label">Styl hry:</span>
-        <button data-m="default">Default</button>
-        <button data-m="profit">Profit</button>
-        <button data-m="fun">For Fun</button>
+        <span id="modeBtns"></span>
+        <button class="add" id="styleAdd" title="Přidat vlastní styl" data-i18n-title="style.addTitle">+</button>
+      </div>
+      <div class="stylepop" id="stylePop" hidden>
+        <input type="text" id="stName" maxlength="20" placeholder="Název stylu" data-i18n-placeholder="style.namePh">
+        <input type="color" id="stColor" value="#e0a020">
+        <button id="stSave" data-i18n="style.save">Uložit</button>
+        <button id="stDel" class="del" data-i18n="style.del">Smazat</button>
+        <button id="stCancel" data-i18n="style.cancel">Zrušit</button>
+        <div class="err" id="stErr" hidden></div>
       </div>
       <a class="navlink" href="/tdd" data-i18n="idx.tddLink">TDD přehled →</a>
+      <a class="navlink" href="/suroviny" data-i18n="idx.resLink">Suroviny →</a>
+      <a class="navlink" href="/blueprinty" data-i18n="idx.bpLink">Blueprinty →</a>
       <button class="lang" onclick="editGoal()" title="Nastavit cíl – na co šetříš" data-i18n-title="goal.btnTitle">🎯</button>
       <button class="theme" onclick="toggleTheme()" title="Přepnout světlý / tmavý režim" data-i18n-title="theme.title"></button>
       <button class="lang" onclick="toggleLang()" title="Switch to English" data-i18n="lang.btn" data-i18n-title="lang.btnTitle">EN</button>
@@ -182,6 +214,7 @@ function toggleTheme() { const t = document.documentElement.dataset.theme === "d
             <button data-v="line" aria-pressed="true" data-i18n="view.line">Zůstatek v čase</button>
             <button data-v="hours" data-i18n="view.hours">Po hodinách</button>
             <button data-v="sessions" data-i18n="view.sessions">Po sezeních</button>
+            <button data-v="sections" data-i18n="secCard.title">Podle sekcí</button>
           </div>
           <div class="seg" id="ranges" title="Herní čas – počítá se jen doba, kdy hra běžela" data-i18n-title="range.title">
             <button data-r="3600">1 h</button>
@@ -191,12 +224,12 @@ function toggleTheme() { const t = document.documentElement.dataset.theme === "d
             <button data-r="0" data-i18n="range.all">vše</button>
           </div>
         </div>
-        <div class="chart"><svg id="chart" height="250"></svg><div class="tip" id="tip"></div></div>
-        <div class="legend" id="legend">
-          <span><i style="background:var(--surface)"></i>Default</span>
-          <span><i style="background:var(--m-profit-bg);border-color:var(--m-profit)"></i>Profit</span>
-          <span><i style="background:var(--m-fun-bg);border-color:var(--m-fun)"></i>For Fun</span>
+        <div class="chart" id="chartBox"><svg id="chart" height="250"></svg><div class="tip" id="tip"></div></div>
+        <div id="secView" hidden>
+          <table><thead><tr><th class="l" data-i18n="th.section">Sekce</th><th id="secColA" data-i18n="tile.thisSession">Toto sezení</th><th data-i18n="th.totalIncome">Celkem příjmy</th><th data-i18n="th.totalExpense">Celkem výdaje</th><th data-i18n="th.totalNet">Celkem bilance</th></tr></thead><tbody id="secTable"></tbody><tfoot id="secTotal"></tfoot></table>
+          <div class="sub" style="margin-top:6px" data-i18n="secCard.hint">klikni pro historii sekce</div>
         </div>
+        <div class="legend" id="legend"></div>
       </section>
 
       <section class="card">
@@ -219,9 +252,9 @@ function toggleTheme() { const t = document.documentElement.dataset.theme === "d
 
     <div class="col">
       <section class="tiles">
-        <div class="tile"><div class="label" data-i18n="tile.current">Aktuální zůstatek</div><div class="value" id="cur">–</div><div class="sub" id="cursub">aUEC</div></div>
+        <div class="tile"><div class="label" data-i18n="tile.current">Aktuální zůstatek</div><div class="value" id="cur">–</div><div class="sub" id="cursub">aUEC</div><div class="sub" id="currec"></div></div>
         <div class="tile"><div class="label" data-i18n="tile.lastHour">Za poslední hodinu</div><div class="value" id="h1">–</div><div class="sub" id="h1sub" data-i18n="tile.txSum">součet transakcí</div></div>
-        <div class="tile"><div class="label" id="seslabel" data-i18n="tile.thisSession">Toto sezení</div><div class="value" id="ses">–</div><div class="sub" id="sessub">–</div></div>
+        <div class="tile"><div class="label" id="seslabel" data-i18n="tile.thisSession">Toto sezení</div><div class="value" id="ses">–</div><div class="sub" id="sessub">–</div><div class="sub" id="sesrec"></div></div>
         <div class="tile" id="combatTile" hidden>
           <div class="label" id="combatLabel" data-i18n="combat.label">Boj · sezení</div>
           <div class="value"><span title="Zabití NPC – orientačně: odměny 500 aUEC z kontraktu Volání do zbraně (platí jen za kriminálníky)" data-i18n-title="combat.killsTitle">⚔ <span id="kills">0</span></span>
@@ -229,13 +262,11 @@ function toggleTheme() { const t = document.documentElement.dataset.theme === "d
           <div class="sub" id="combatSub">–</div></div>
       </section>
       <section class="card">
-        <div class="card-head"><h2 data-i18n="secCard.title">Podle sekcí</h2><span class="hint" data-i18n="secCard.hint">klikni pro historii sekce</span></div>
-        <table><thead><tr><th class="l" data-i18n="th.section">Sekce</th><th id="secColA" data-i18n="tile.thisSession">Toto sezení</th><th data-i18n="th.totalIncome">Celkem příjmy</th><th data-i18n="th.totalExpense">Celkem výdaje</th><th data-i18n="th.totalNet">Celkem bilance</th></tr></thead><tbody id="secTable"></tbody></table>
-      </section>
-      <section class="card">
         <div class="card-head"><h2 data-i18n="sesCard.title">Herní sezení</h2></div>
-        <table><thead><tr><th class="l" data-i18n="th.start">Začátek</th><th data-i18n="th.duration">Délka</th><th data-i18n="th.income">Příjmy</th><th data-i18n="th.expense">Výdaje</th><th data-i18n="th.net">Bilance</th><th>aUEC/h</th></tr></thead><tbody id="sessions"></tbody></table>
+        <table><thead><tr><th class="l" data-i18n="th.start">Začátek</th><th data-i18n="th.duration">Délka</th><th class="l" data-i18n="th.style">Styl</th><th data-i18n="th.income">Příjmy</th><th data-i18n="th.expense">Výdaje</th><th data-i18n="th.net">Bilance</th><th>aUEC/h</th></tr></thead><tbody id="sessions"></tbody></table>
+        <div class="pager" id="sPager"><span id="sInfo"></span><span><button class="btn" id="sPrev" data-i18n="pager.newer">← novější</button><button class="btn" id="sNext" data-i18n="pager.older">starší →</button></span></div>
       </section>
+      <div class="fold-chips" id="foldChips"></div>
       <section class="card goal" id="goalCard">
         <div class="card-head"><h2 id="goalTitle" data-i18n="goal.label">Cíl</h2>
           <span class="hint" id="goalLinks"><a href="#" onclick="editGoal(); return false" data-i18n="goal.change">změnit</a> · <a href="#" onclick="clearGoal(); return false" data-i18n="goal.delete">smazat</a></span>
@@ -256,6 +287,17 @@ function toggleTheme() { const t = document.documentElement.dataset.theme === "d
           <span class="hint"><a href="#" onclick="editRent(); return false" data-i18n="rent.addManual">zadat ručně</a></span></div>
         <div class="sub" id="rentEmpty" data-i18n="rent.none">Žádný pronájem se nesleduje.</div>
         <div id="rentList"></div>
+      </section>
+      <section class="card rent" id="refCard">
+        <div class="card-head"><h2 data-i18n="ref.label">Rafinérie</h2>
+          <span class="hint"><a href="#" onclick="addRefJob(null); return false" data-i18n="rent.addManual">zadat ručně</a></span></div>
+        <div class="sub" id="refEmpty" data-i18n="ref.none">Žádná zakázka se nesleduje.</div>
+        <div id="refList"></div>
+      </section>
+      <section class="card rent exp" id="expCard">
+        <div class="card-head"><h2 data-i18n="exp.label">Expedice</h2></div>
+        <div id="expActive"></div>
+        <div id="expRecent"></div>
       </section>
     </div>
   </div>
@@ -292,8 +334,12 @@ const secName = k => {
   if (sn && sn[k]) return sn[k];
   return SECTION_KEYS.includes(k) ? t("sec." + k) : k;
 };
-const MODE_BG = {profit: "var(--m-profit-bg)", fun: "var(--m-fun-bg)"};
-const MODE_NAME = {default: "Default", profit: "Profit", fun: "For Fun"};
+/* styly hry: Default je pevný (bez podbarvení), ostatní si hráč tvoří sám (název + barva) */
+const styleOf = id => (last && last.styles || []).find(s => s.id === id);
+const styleName = id => id === "default" ? "Default" : (styleOf(id) || {}).name || t("style.deleted");
+const tintAlpha = () => document.documentElement.dataset.theme === "dark" ? 0.20 : 0.13;
+const inkOn = hex => { const n = parseInt(hex.slice(1), 16), r = n >> 16 & 255, g = n >> 8 & 255, b = n & 255;
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.6 ? "#111" : "#fff"; };
 
 let range = 21600, env = null, view = "line", last = null;
 let section = "all", period = "all", offset = 0, editing = null, hist = null;
@@ -311,6 +357,8 @@ document.getElementById("views").addEventListener("click", e => {
   view = b.dataset.v;
   for (const x of document.querySelectorAll("#views button")) x.setAttribute("aria-pressed", x === b);
   document.getElementById("ranges").style.visibility = view === "line" ? "visible" : "hidden";
+  document.getElementById("chartBox").hidden = view === "sections";
+  document.getElementById("secView").hidden = view !== "sections";
   document.getElementById("legend").style.visibility = view === "line" ? "visible" : "hidden";
   last && drawChart(last);
 });
@@ -318,9 +366,48 @@ document.getElementById("envs").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
   env = b.dataset.env; offset = 0; refresh(); loadHistory();
 });
-document.getElementById("modes").addEventListener("click", async e => {
+document.getElementById("modeBtns").addEventListener("click", async e => {
   const b = e.target.closest("button"); if (!b) return;
   await post("/api/mode", {mode: b.dataset.m}); refresh();
+});
+document.getElementById("modeBtns").addEventListener("contextmenu", e => {
+  const b = e.target.closest("button"); if (!b || b.dataset.m === "default") return;
+  e.preventDefault(); openStyleEditor(styleOf(b.dataset.m), b);
+});
+document.getElementById("styleAdd").onclick = e => openStyleEditor(null, e.currentTarget);
+
+let editingStyle = null;
+function openStyleEditor(st, anchor) {
+  const pop = document.getElementById("stylePop"), r = anchor.getBoundingClientRect();
+  if (!st && (last && last.styles || []).length >= 8) { alert(t("style.limit")); return; }
+  editingStyle = st;
+  document.getElementById("stName").value = st ? st.name : "";
+  document.getElementById("stColor").value = st ? st.color : "#e0a020";
+  document.getElementById("stDel").hidden = !st;
+  document.getElementById("stErr").hidden = true;
+  pop.style.left = (r.left + window.scrollX) + "px"; pop.style.top = (r.bottom + window.scrollY + 6) + "px";
+  pop.hidden = false; document.getElementById("stName").focus();
+}
+const closeStyleEditor = () => { document.getElementById("stylePop").hidden = true; editingStyle = null; };
+async function saveStyle() {
+  const name = document.getElementById("stName").value.trim(), color = document.getElementById("stColor").value;
+  const err = document.getElementById("stErr");
+  if (!name) { err.textContent = t("style.need"); err.hidden = false; return; }
+  const body = editingStyle ? {edit: {id: editingStyle.id, name, color}} : {add: {name, color}};
+  const res = await post("/api/styles", body);
+  if (!res.ok) { err.textContent = t("style.fail"); err.hidden = false; return; }
+  closeStyleEditor(); refresh();
+}
+document.getElementById("stSave").onclick = saveStyle;
+document.getElementById("stCancel").onclick = closeStyleEditor;
+document.getElementById("stName").onkeydown = e => { if (e.key === "Enter") saveStyle(); if (e.key === "Escape") closeStyleEditor(); };
+document.getElementById("stDel").onclick = async () => {
+  if (!editingStyle || !confirm(t("style.confirmDel", {name: editingStyle.name}))) return;
+  await post("/api/styles", {delete: editingStyle.id}); closeStyleEditor(); refresh();
+};
+document.addEventListener("mousedown", e => {
+  const pop = document.getElementById("stylePop");
+  if (!pop.hidden && !pop.contains(e.target) && !e.target.closest("#styleAdd")) closeStyleEditor();
 });
 document.getElementById("period").addEventListener("change", e => { period = e.target.value; offset = 0; loadHistory(); });
 document.getElementById("prev").onclick = () => { offset = Math.max(0, offset - PAGE); loadHistory(); };
@@ -354,6 +441,7 @@ function showTip(tip, html, x, y, W) {
 
 /* ---------------- grafy ---------------- */
 function drawChart(d) {
+  if (view === "sections") return;  // tabulka sekcí se kreslí v drawSectionTable
   if (view === "line") drawLine(d);
   else if (view === "hours") drawBars(d);
   else drawSessionBars(d);
@@ -393,8 +481,9 @@ function drawLine(d) {
 
   // podbarvení podle stylu hry
   for (const [a, b, mode] of d.mode_spans) {
-    if (!MODE_BG[mode] || b <= x0) continue;
-    el("rect", {x: X(a), y: m.t, width: Math.max(1, X(b) - X(a)), height: H - m.t - m.b, fill: MODE_BG[mode]}, svg);
+    const st = styleOf(mode);
+    if (!st || b <= x0) continue;  // Default i smazaný styl = bez podbarvení
+    el("rect", {x: X(a), y: m.t, width: Math.max(1, X(b) - X(a)), height: H - m.t - m.b, fill: st.color, "fill-opacity": tintAlpha()}, svg);
   }
   for (const v of yt) {
     el("line", {x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v), stroke: "var(--grid)"}, svg);
@@ -435,7 +524,7 @@ function drawLine(d) {
     const md = (d.mode_spans.find(s => s[0] <= t && t < s[1]) || [0, 0, "default"])[2];
     cross.setAttribute("x1", px); cross.setAttribute("x2", px); cross.setAttribute("visibility", "visible");
     dot.setAttribute("cx", px); dot.setAttribute("cy", Y(v)); dot.setAttribute("visibility", "visible");
-    showTip(tip, `<b>${fmt.format(v)} aUEC</b><br>${span > 86400 ? dhm(t) : hms(t)} · ${MODE_NAME[md]}`, px + 12, Y(v), W);
+    showTip(tip, `<b>${fmt.format(v)} aUEC</b><br>${span > 86400 ? dhm(t) : hms(t)} · ${esc(styleName(md))}`, px + 12, Y(v), W);
   });
   hit.addEventListener("mouseleave", () => { tip.style.display = "none"; cross.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden"); });
 }
@@ -504,6 +593,10 @@ function drawTiles(d) {
   document.getElementById("seslabel").textContent = s && s.live ? t("tile.thisSession") : t("tile.lastSession");
   document.getElementById("secColA").textContent = s && s.live ? t("tile.thisSession") : t("tile.lastSession");
   setDelta("ses", s ? s.net : null);
+  const rec = d.records || {}, pk = rec.peak, bs = rec.best_session;
+  document.getElementById("currec").textContent = pk ? t("tile.peak", {v: fmt.format(pk.value), d: dayShort(pk.ts)}) : "";
+  document.getElementById("sesrec").textContent = bs ? t("tile.record", {v: signed(bs.per_hour), d: dayShort(bs.start)}) : "";
+  document.getElementById("sesrec").title = bs ? `${signed(bs.per_hour)} aUEC/h · ${signed(bs.net)} aUEC · ${dur(bs.play)}` : "";
   document.getElementById("sessub").textContent = s ? (s.live ? t("tile.since", {time: hm(s.start), dur: dur(played(s))}) : `${dayLong(s.start)} · ${dur(played(s))}`) : "–";
   const c = d.combat || {};
   document.getElementById("combatTile").hidden = !c.kills_all && !c.deaths_all && !c.downed_all && !c.cta_active;
@@ -608,23 +701,194 @@ function hideRent(id) {
   else localStorage.setItem(RENT_HIDDEN, JSON.stringify([...rentHidden(), Number(id)].slice(-50)));
   drawRent();
 }
-function editRent() {
-  const raw = prompt(t("rent.ask"), "");
-  if (raw === null) return;
+// „5h 20m“, „2d 3h“, „45m“, „1:30“ (h:mm) nebo jen číslo (hodiny) -> ms; 0 = nerozumím
+function parseDuration(raw) {
   const s = raw.toLowerCase().replace(",", ".");
   let ms = 0;
   for (const [, n, u] of s.matchAll(/(\d+(?:\.\d+)?)\s*(d|h|m)/g))
     ms += parseFloat(n) * {d: 864e5, h: 36e5, m: 6e4}[u];
+  const hm = s.match(/^\s*(\d+):(\d{1,2})(?::(\d{1,2}))?\s*$/);
+  if (!ms && hm) ms = (+hm[1]) * 36e5 + (+hm[2]) * 6e4 + (+(hm[3] || 0)) * 1e3;
   if (!ms && /^\s*\d+(?:\.\d+)?\s*$/.test(s)) ms = parseFloat(s) * 36e5;  // jen číslo = hodiny
-  if (!(ms > 0)) { alert(t("rent.bad")); return; }
+  return ms > 0 ? ms : 0;
+}
+function editRent() {
+  const raw = prompt(t("rent.ask"), "");
+  if (raw === null) return;
+  const ms = parseDuration(raw);
+  if (!ms) { alert(t("rent.bad")); return; }
   localStorage.setItem(RENT_KEY, String(Date.now() + ms));
   drawRent();
+}
+
+// Zakázky rafinace: hra dobu nezapisuje. Zaplacená zakázka (ledger „Rafinérie: zakázka“) se nabídne
+// jako řádek „zadat dobu“; odpočty drží server (přežijí restart). Po dokončení upozornění v prohlížeči.
+const REF_NOTIFIED = "refNotified";
+async function refPost(body) {
+  await fetch("/api/refinery", {method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({env: last && last.env, ...body})});
+  refresh();
+}
+function addRefJob(balanceId) {
+  const raw = prompt(t("ref.ask"), "");
+  if (raw === null) return;
+  const ms = parseDuration(raw);
+  if (!ms) { alert(t("rent.bad")); return; }
+  const note = prompt(t("ref.askNote"), "");
+  if ("Notification" in window && Notification.permission === "default") Notification.requestPermission();
+  refPost({action: "add", seconds: ms / 1000, note: note || "", balance_id: balanceId});
+}
+function drawRef() {
+  const r = (last && last.refinery) || {jobs: [], pending: []};
+  const now = Date.now(), today = new Date().toDateString();
+  const at = ts => {
+    const e = new Date(ts), time = e.toLocaleTimeString(locale(), {hour: "2-digit", minute: "2-digit"});
+    return e.toDateString() === today ? time : e.toLocaleDateString(locale(), {day: "numeric", month: "numeric"}) + " " + time;
+  };
+  const pend = r.pending.map(p => `<div class="rent-row"><span class="rent-ship">${t("ref.new")}</span>
+      <span class="sub">${at(p.ts * 1000)} · −${fmt.format(Math.abs(p.amount))} aUEC</span>
+      <a href="#" onclick="addRefJob(${p.balance_id}); return false">${t("ref.setTime")}</a>
+      <a href="#" class="rent-x" title="${t("ref.skip")}" onclick="refPost({action: 'skip', balance_id: ${p.balance_id}}); return false">×</a></div>`);
+  const notified = JSON.parse(localStorage.getItem(REF_NOTIFIED) || "[]");
+  const jobs = r.jobs.map(j => {
+    const end = j.end * 1000, left = end - now;
+    if (left <= 0 && !notified.includes(j.id)) {
+      notified.push(j.id);
+      if ("Notification" in window && Notification.permission === "granted")
+        new Notification(t("ref.done"), {body: j.note || t("ref.label")});
+    }
+    const cls = left <= 0 ? "done" : left < 600e3 ? "soon" : "";
+    return `<div class="rent-row ${cls}"><span class="rent-ship">${esc(j.note || t("ref.job"))}</span>
+      <span class="sub">${t("rent.left")}</span> <span class="value">${left > 0 ? rentLeft(left) : t("ref.done")}</span>
+      <span class="sub">(${t("ref.endAt", {v: at(end)})})</span>
+      <a href="#" class="rent-x" title="${t("rent.hide")}" onclick="refPost({action: 'hide', id: ${j.id}}); return false">×</a></div>`;
+  });
+  localStorage.setItem(REF_NOTIFIED, JSON.stringify(notified.slice(-50)));
+  document.getElementById("refEmpty").hidden = pend.length + jobs.length > 0;
+  document.getElementById("refList").innerHTML = pend.join("") + jobs.join("");
+}
+
+// Expedice: stopky s pojmenovanými fázemi (drží server, přežijí restart). Fáze trvá do začátku další.
+function expDur(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
+  return `${h}:${String(m).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+}
+async function expPost(body) {
+  const r = await fetch("/api/expedition", {method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(body)});
+  if (!r.ok) alert(t("exp.err"));
+  refresh();
+}
+function expStart(trigger) {
+  const name = prompt(t("exp.askName"), "");
+  if (name === null) return;
+  const phase = prompt(t("exp.askPhase"), t("exp.firstPhase"));
+  if (phase === null) return;
+  expPost({action: "start", name, phase, trigger: trigger || null});
+}
+function expPhase() {
+  const label = prompt(t("exp.askPhase"), "");
+  if (label !== null) expPost({action: "phase", label});
+}
+function expStop() {
+  if (!confirm(t("exp.confirmStop"))) return;
+  const raw = prompt(t("exp.askScu"), "");
+  if (raw === null) return;
+  const m = raw.replace(",", ".").match(/\d+(\.\d+)?/);  // „cca 80“ → 80
+  const scu = m ? parseFloat(m[0]) : NaN;
+  expPost({action: "stop", scu: isNaN(scu) ? null : scu});
+}
+function expTable(e, now) {
+  const end = e.end ? e.end * 1000 : now, total = Math.max(1, end - e.start * 1000);
+  const rows = e.phases.map((p, i) => {
+    const a = p.ts * 1000, b = i + 1 < e.phases.length ? e.phases[i + 1].ts * 1000 : end;
+    const cur = !e.end && i === e.phases.length - 1;
+    return {ts: a, html: `<tr class="${cur ? "cur" : ""}"><td>${i + 1}.</td><td>${esc(p.label || t("exp.phase", {n: i + 1}))}</td>
+      <td class="num">${expDur(b - a)}</td><td class="num sub">${Math.round((b - a) / total * 100)} %</td></tr>`};
+  });
+  // značky z logu (zaplacená rafinace) – bez délky, řadí se podle času mezi fáze
+  for (const m of e.marks || []) {
+    const time = new Date(m.ts * 1000).toLocaleTimeString(locale(), {hour: "2-digit", minute: "2-digit"});
+    rows.push({ts: m.ts * 1000 + 1, html: `<tr class="sub"><td></td><td>⚗ ${t("exp.refMark")} ${time}</td>
+      <td class="num">−${fmt.format(Math.abs(m.amount || 0))}</td><td></td></tr>`});
+  }
+  rows.sort((x, y) => x.ts - y.ts);
+  return `<table>${rows.map(r => r.html).join("")}</table>`;
+}
+function drawExp() {
+  const x = (last && last.expeditions) || {active: null, recent: []}, now = Date.now();
+  const a = x.active;
+  document.getElementById("expActive").innerHTML = a && a.trigger
+    ? `<div class="rent-row"><span class="rent-ship">${esc(a.name || t("exp.label"))}</span>
+        <span class="sub">${t("exp.waiting", {v: t("exp.trig." + a.trigger)})}</span></div>
+       <div><button onclick="expPost({action: 'go'})">${t("exp.goNow")}</button>
+         <button onclick="if (confirm(t('exp.confirmCancel'))) expPost({action: 'hide', id: ${a.id}})">${t("exp.cancel")}</button></div>`
+    : a
+    ? `<div class="rent-row"><span class="rent-ship">${esc(a.name || t("exp.label"))}</span>
+        <span class="value">${expDur(now - a.start * 1000)}</span></div>
+       ${expTable(a, now)}
+       <div><button onclick="expPhase()">${t("exp.next")}</button><button onclick="expStop()">${t("exp.stop")}</button></div>`
+    : `<div><span class="sub">${t("exp.start")}</span>
+        <button onclick="expStart(null)">${t("exp.trig.now")}</button>
+        <button onclick="expStart('hangar')">${t("exp.trig.hangar")}</button></div>`;
+  const rec = x.recent.map(e => {
+    const dur = (e.end - e.start) * 1000;
+    const rate = e.scu ? ` · ${fmt.format(e.scu)} SCU · ${(e.scu / (dur / 36e5)).toFixed(1)} SCU/h` : "";
+    const day = new Date(e.start * 1000).toLocaleDateString(locale(), {day: "numeric", month: "numeric"});
+    return `<details><summary><b>${esc(e.name || t("exp.label"))}</b> <span class="sub">${day}</span> · ${expDur(dur)}${rate}
+      <a href="#" class="rent-x" title="${t("rent.hide")}" onclick="if (confirm(t('exp.confirmHide'))) expPost({action: 'hide', id: ${e.id}}); return false">×</a></summary>
+      ${expTable(e, now)}</details>`;
+  }).join("");
+  const el = document.getElementById("expRecent");
+  if (el.dataset.html !== rec) { el.innerHTML = rec; el.dataset.html = rec; }  // ať se nezavírají rozbalené
+}
+
+// Sbalitelné karty: Cíl / Pronájmy / Rafinérie / Expedice. Když v nich nic neběží, zbude z nich jen tlačítko
+// nahoře; po kliknutí se rozbalí (pamatuje se v prohlížeči), když v nich něco běží, jsou rozbalené vždy.
+const FOLD_KEY = "foldOpen";
+const FOLD = [
+  ["goalCard", "goal.label", d => !!d.goal],
+  ["rentCard", "rent.label", () => document.getElementById("rentEmpty").hidden],  // drawRent skryje „nic neběží“
+  ["refCard", "ref.label", d => !!(d.refinery && (d.refinery.jobs.length || d.refinery.pending.length))],
+  ["expCard", "exp.label", d => !!(d.expeditions && d.expeditions.active)],
+];
+const foldOpen = () => JSON.parse(localStorage.getItem(FOLD_KEY) || "[]");
+function setFold(id, open) {
+  const o = foldOpen().filter(x => x !== id);
+  localStorage.setItem(FOLD_KEY, JSON.stringify(open ? [...o, id] : o));
+  drawFold();
+}
+function drawFold() {
+  if (!last) return;
+  const open = foldOpen(), chips = [];
+  for (const [id, label, active] of FOLD) {
+    const card = document.getElementById(id), on = active(last), show = on || open.includes(id);
+    card.hidden = !show;
+    let f = card.querySelector(".card-head .fold");
+    if (!f) {
+      f = document.createElement("a"); f.href = "#"; f.className = "fold"; f.textContent = "▴";
+      f.onclick = e => { e.preventDefault(); setFold(id, false); };
+      card.querySelector(".card-head").appendChild(f);
+    }
+    f.title = t("fold.hide"); f.hidden = on;  // běžící kartu sbalit nejde
+    if (!show) chips.push(`<button onclick="setFold('${id}', true)">+ ${t(label)}</button>`);
+  }
+  const box = document.getElementById("foldChips"), html = chips.join("");
+  if (box.dataset.html !== html) { box.innerHTML = html; box.dataset.html = html; }
 }
 
 function drawSectionTable(d) {
   const tb = document.getElementById("secTable");
   const keys = SECTION_KEYS.filter(k => k !== "all" && (d.sections_all[k] || d.sections_session[k]));
-  if (!keys.length) { tb.innerHTML = `<tr><td class="l muted" colspan="5">${t("secCard.empty")}</td></tr>`; return; }
+  const foot = document.getElementById("secTotal");
+  if (!keys.length) { tb.innerHTML = `<tr><td class="l muted" colspan="5">${t("secCard.empty")}</td></tr>`; foot.innerHTML = ""; return; }
+  // Celkem = součet všech sekcí (vč. nezařazených) za celou historii měření
+  const sum = (src, f) => keys.reduce((a, k) => a + ((src[k] || {})[f] || 0), 0);
+  const ses = keys.some(k => d.sections_session[k]), sn = sum(d.sections_session, "net");
+  const ti = sum(d.sections_all, "income"), te = sum(d.sections_all, "expense"), tn = sum(d.sections_all, "net");
+  foot.innerHTML = `<tr class="total"><td class="l">${t("secCard.total")}</td><td class="${ses ? cls(sn) : ""}">${ses ? signed(sn) : "–"}</td>`
+    + `<td class="up">${ti ? "+" + fmt.format(ti) : "–"}</td><td class="down">${te ? "−" + fmt.format(-te) : "–"}</td>`
+    + `<td class="${cls(tn)}">${signed(tn)}</td></tr>`;
   tb.replaceChildren(...keys.map(k => {
     const a = d.sections_all[k] || {income: 0, expense: 0, net: 0, count: 0}, s = d.sections_session[k];
     const tr = document.createElement("tr"); tr.className = "click"; tr.onclick = () => setSection(k);
@@ -636,14 +900,34 @@ function drawSectionTable(d) {
   }));
 }
 
+const SES_PAGE = 3;
+let sesOffset = 0;
+document.getElementById("sPrev").onclick = () => { sesOffset = Math.max(0, sesOffset - SES_PAGE); last && drawSessionTable(last); };
+document.getElementById("sNext").onclick = () => { sesOffset += SES_PAGE; last && drawSessionTable(last); };
+
+/* podíl stylů hry v sezení – jeden proužek, šířka dílu = podíl času */
+function styleBar(parts) {
+  const total = (parts || []).reduce((a, p) => a + p[1], 0);
+  if (!total) return "";
+  const col = id => (styleOf(id) || {}).color || "var(--m-default)";
+  const tip = parts.map(p => `${styleName(p[0])} ${Math.round(p[1] / total * 100)} %`).join(" · ");
+  return `<span class="sbar" title="${esc(tip)}">${parts.map(p => `<i style="flex:${p[1]};background:${col(p[0])}"></i>`).join("")}</span>`;
+}
+
 function drawSessionTable(d) {
   const tb = document.getElementById("sessions");
-  const rows = d.sessions.slice(0, 7);
-  if (!rows.length) { tb.innerHTML = `<tr><td colspan="6" class="l muted">${t("sesCard.empty")}</td></tr>`; return; }
+  const n = d.sessions.length;
+  if (sesOffset >= n) sesOffset = Math.max(0, Math.floor((n - 1) / SES_PAGE) * SES_PAGE);
+  const rows = d.sessions.slice(sesOffset, sesOffset + SES_PAGE);
+  document.getElementById("sPager").style.display = n > SES_PAGE ? "" : "none";
+  document.getElementById("sInfo").textContent = t("pager.page", {p: Math.floor(sesOffset / SES_PAGE) + 1, pages: Math.max(1, Math.ceil(n / SES_PAGE))});
+  document.getElementById("sPrev").disabled = sesOffset === 0;
+  document.getElementById("sNext").disabled = sesOffset + SES_PAGE >= n;
+  if (!rows.length) { tb.innerHTML = `<tr><td colspan="7" class="l muted">${t("sesCard.empty")}</td></tr>`; return; }
   tb.replaceChildren(...rows.map(s => {
     const tr = document.createElement("tr"); if (s.live) tr.className = "live";
     const ph = perHour(s);
-    tr.innerHTML = `<td class="l" data-live="${esc(t("ses.playingNow"))}">${dayLong(s.start)} ${hm(s.start)}${s.wipe ? ' <span class="tag">wipe</span>' : ""}</td><td>${dur(played(s))}</td>`
+    tr.innerHTML = `<td class="l" data-live="${esc(t("ses.playingNow"))}">${dayLong(s.start)} ${hm(s.start)}${s.wipe ? ' <span class="tag">wipe</span>' : ""}</td><td>${dur(played(s))}</td><td class="l">${styleBar(s.styles)}</td>`
       + `<td class="up">${s.income ? "+" + fmt.format(s.income) : "–"}</td><td class="down">${s.expense ? "−" + fmt.format(-s.expense) : "–"}</td>`
       + `<td class="${cls(s.net)}">${signed(s.net)}</td><td class="${cls(ph)}">${ph == null ? "–" : signed(ph)}</td>`;
     return tr;
@@ -671,10 +955,19 @@ function drawEnvs(d) {
 }
 
 function drawModes(d) {
-  for (const b of document.querySelectorAll("#modes button")) b.setAttribute("aria-pressed", b.dataset.m === d.mode);
-  const card = document.getElementById("chartCard");
-  card.classList.toggle("mode-profit", d.mode === "profit");
-  card.classList.toggle("mode-fun", d.mode === "fun");
+  const styles = [{id: "default", name: "Default", color: "#8a8a8a"}, ...(d.styles || [])];
+  document.getElementById("modeBtns").replaceChildren(...styles.map(st => {
+    const b = document.createElement("button"), on = st.id === d.mode;
+    b.dataset.m = st.id; b.textContent = st.name; b.setAttribute("aria-pressed", on);
+    if (st.id !== "default") b.title = t("style.editTitle");
+    if (on) { b.style.background = st.color; b.style.color = inkOn(st.color); }
+    return b;
+  }));
+  document.getElementById("styleAdd").hidden = (d.styles || []).length >= 8;
+  const cur = styleOf(d.mode);
+  document.getElementById("chartCard").style.boxShadow = cur ? `inset 0 3px 0 ${cur.color}` : "";
+  document.getElementById("legend").innerHTML = `<span><i style="background:var(--surface)"></i>Default</span>`
+    + (d.styles || []).map(st => `<span><i style="background:${st.color}${Math.round(tintAlpha() * 255).toString(16).padStart(2, "0")};border-color:${st.color}"></i>${esc(st.name)}</span>`).join("");
 }
 
 function drawBanners(d) {
@@ -836,7 +1129,7 @@ async function refresh() {
 }
 function render(d) {
   drawEnvs(d); drawModes(d); drawBanners(d); drawStatus(d); drawTiles(d);
-  drawChart(d); drawSectionTable(d); drawSessionTable(d); drawSectionTabs(); drawRent();
+  drawChart(d); drawSectionTable(d); drawSessionTable(d); drawSectionTabs(); drawRent(); drawRef(); drawExp(); drawFold();
 }
 /* volá i18n.js po přepnutí jazyka – překreslit z posledních dat */
 function onLangChange() {
@@ -850,6 +1143,7 @@ refresh().then(loadHistory);
 setInterval(refresh, 2000);
 setInterval(loadHistory, 5000);
 setInterval(drawRent, 15000);
+setInterval(() => last && last.expeditions && last.expeditions.active && drawExp(), 1000);
 drawRent();
 </script>
 </body>

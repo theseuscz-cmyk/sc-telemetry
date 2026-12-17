@@ -28,6 +28,7 @@ EVENT_CATEGORY = {
     "refinery_sell": "mining", "refinery_open": "mining", "refuel_done": "contract",
 }
 FOOD_WINDOW_S, FOOD_MAX = 10, 2000  # stánek: platba do 10 s od jídla/pití v ruce, max. 2000 aUEC
+SALE_GAP_S = 300  # TDD prodeje jedné suroviny na jednom terminálu s mezerami do 5 min = jeden prodej (po bednách)
 BUY_TYPES = {"shop_buy", "vehicle_buy", "tdd_buy", "rental"}
 CTA_CZ, CTA_REWARD = "VOLÁNÍ DO ZBRANĚ", 500  # kontrakt Call to Arms: 500 aUEC za zabitého kriminálníka
 SERVICE_LABEL = "Servis lodi (palivo / munice)"  # platba na plošině je jedna za palivo i munici dohromady
@@ -69,11 +70,61 @@ class Ledger:
             CREATE TABLE IF NOT EXISTS names (key TEXT PRIMARY KEY, name TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS writeoffs (
                 id INTEGER PRIMARY KEY, ts REAL NOT NULL, env TEXT NOT NULL, guid TEXT NOT NULL, note TEXT, qty REAL);
+            CREATE TABLE IF NOT EXISTS refinery_jobs (
+                id INTEGER PRIMARY KEY, env TEXT NOT NULL, ts REAL NOT NULL, end_ts REAL NOT NULL,
+                balance_id INTEGER, note TEXT, hidden INTEGER NOT NULL DEFAULT 0);
             CREATE INDEX IF NOT EXISTS balance_env_cat ON balance(env, category);
+            CREATE TABLE IF NOT EXISTS expeditions (
+                id INTEGER PRIMARY KEY, name TEXT, start REAL NOT NULL, end REAL, scu REAL,
+                hidden INTEGER NOT NULL DEFAULT 0);
+            CREATE TABLE IF NOT EXISTS expedition_phases (
+                id INTEGER PRIMARY KEY, exp_id INTEGER NOT NULL, ts REAL NOT NULL, label TEXT);
+            CREATE TABLE IF NOT EXISTS blueprints (
+                env TEXT NOT NULL, name TEXT NOT NULL, ts REAL NOT NULL, PRIMARY KEY (env, name));
+            CREATE TABLE IF NOT EXISTS scanned_logs (env TEXT NOT NULL, file TEXT NOT NULL, PRIMARY KEY (env, file));
+            CREATE TABLE IF NOT EXISTS bp_notes (key TEXT PRIMARY KEY, text TEXT NOT NULL);
         """)
+        if "trigger" not in [r[1] for r in self.db.execute("PRAGMA table_info(expeditions)")]:
+            self.db.execute("ALTER TABLE expeditions ADD COLUMN trigger TEXT")  # čeká na událost z logu (start = čas nastavení)
         if "qty" not in [r[1] for r in self.db.execute("PRAGMA table_info(writeoffs)")]:
             self.db.execute("ALTER TABLE writeoffs ADD COLUMN qty REAL")  # NULL = celý náklad
         self.db.commit()
+
+    # ------------------------------------------------------------ blueprinty (HUD „Received Blueprint: …“)
+    def add_blueprints(self, env: str, items):
+        """items = [(název, ts)]; u opakovaného zisku zůstane nejstarší čas."""
+        with self.lock:
+            for name, ts in items:
+                self.db.execute("INSERT INTO blueprints(env, name, ts) VALUES (?,?,?) "
+                                "ON CONFLICT(env, name) DO UPDATE SET ts=MIN(ts, excluded.ts)", (env, name, ts))
+            self.db.commit()
+
+    def blueprints(self, env: str) -> list:
+        return [{"name": r[0], "ts": r[1]} for r in
+                self.db.execute("SELECT name, ts FROM blueprints WHERE env=? ORDER BY ts DESC", (env,))]
+
+    def bp_notes(self) -> dict:
+        """Poznámky k blueprintům: klíč = název blueprintu, u zbroje „sada varianta“ (řádek mřížky)."""
+        return dict(self.db.execute("SELECT key, text FROM bp_notes"))
+
+    def set_bp_note(self, key: str, text: str):
+        key, text = key.strip(), text.strip()[:500]
+        if not key:
+            raise ValueError("key")
+        with self.lock:
+            if text:
+                self.db.execute("INSERT OR REPLACE INTO bp_notes(key, text) VALUES (?,?)", (key, text))
+            else:
+                self.db.execute("DELETE FROM bp_notes WHERE key=?", (key,))
+            self.db.commit()
+
+    def scanned_logs(self, env: str) -> set:
+        return {r[0] for r in self.db.execute("SELECT file FROM scanned_logs WHERE env=?", (env,))}
+
+    def mark_scanned(self, env: str, files):
+        with self.lock:
+            self.db.executemany("INSERT OR IGNORE INTO scanned_logs(env, file) VALUES (?,?)", [(env, f) for f in files])
+            self.db.commit()
 
     # ------------------------------------------------------------ zápis
     def add_events(self, env: str, events):
@@ -128,6 +179,126 @@ class Ledger:
     def undo_writeoff(self, wid: int):
         with self.lock:
             self.db.execute("DELETE FROM writeoffs WHERE id=?", (wid,))
+            self.db.commit()
+
+    # ------------------------------------------------------------ zakázky rafinace (doba se zadává ručně)
+    REFINERY_PENDING_S = 6 * 3600  # zaplacená zakázka bez zadané doby se nabízí 6 h
+    REFINERY_KEEP_S = 86400        # dokončená zakázka zůstává v kartě 24 h (nebo do skrytí)
+
+    def refinery(self, env: str, now: float | None = None) -> dict:
+        """Odpočty zakázek rafinace. Hra dobu zakázky nikam nezapisuje -> platbu najde ledger (Rafinérie: zakázka)
+        a hráč k ní opíše dobu z terminálu. pending = zaplacené zakázky, ke kterým ještě doba není."""
+        now = now or time.time()
+        with self.lock:
+            jobs = self.db.execute(
+                "SELECT j.id, j.ts, j.end_ts, j.note, b.diff FROM refinery_jobs j LEFT JOIN balance b ON b.id = j.balance_id "
+                "WHERE j.env=? AND j.hidden=0 AND j.end_ts > ? ORDER BY j.end_ts", (env, now - self.REFINERY_KEEP_S)).fetchall()
+            pend = self.db.execute(
+                "SELECT b.id, b.ts, b.diff FROM balance b WHERE b.env=? AND b.category='mining' AND b.label=? AND b.ts > ? "
+                "AND NOT EXISTS (SELECT 1 FROM refinery_jobs j WHERE j.balance_id = b.id) ORDER BY b.ts",
+                (env, HINT_LABELS["refinery_open"], now - self.REFINERY_PENDING_S)).fetchall()
+        return {"jobs": [{"id": r[0], "start": r[1], "end": r[2], "note": r[3] or "", "amount": r[4]} for r in jobs],
+                "pending": [{"balance_id": r[0], "ts": r[1], "amount": r[2]} for r in pend]}
+
+    def refinery_add(self, env: str, seconds: float, note: str = "", balance_id: int | None = None) -> int:
+        """Nový odpočet. Konec se počítá od teď (doba se opisuje z terminálu jako zbývající čas)."""
+        if not 0 < seconds < 30 * 86400:
+            raise ValueError("seconds")
+        now = time.time()
+        with self.lock:
+            rid = self.db.execute(
+                "INSERT INTO refinery_jobs(env, ts, end_ts, balance_id, note) VALUES (?,?,?,?,?)",
+                (env, now, now + seconds, balance_id, (note or "").strip()[:80])).lastrowid
+            self.db.commit()
+            return rid
+
+    def refinery_skip(self, env: str, balance_id: int):
+        """Platbu za zakázku už nenabízet (hráč odpočet nechce)."""
+        with self.lock:
+            self.db.execute("INSERT INTO refinery_jobs(env, ts, end_ts, balance_id, hidden) VALUES (?,?,?,?,1)",
+                            (env, time.time(), time.time(), balance_id))
+            self.db.commit()
+
+    def refinery_hide(self, job_id: int):
+        with self.lock:
+            self.db.execute("UPDATE refinery_jobs SET hidden=1 WHERE id=?", (job_id,))
+            self.db.commit()
+
+    # ------------------------------------------------------------ expedice (stopky s fázemi, ručně)
+    def expeditions(self, recent: int = 6) -> dict:
+        """Běžící expedice + posledních pár dokončených. Fáze končí začátkem další (poslední koncem expedice)."""
+        with self.lock:
+            rows = self.db.execute(
+                "SELECT id, name, start, end, scu, trigger FROM expeditions WHERE hidden=0 AND (end IS NULL OR id IN "
+                "(SELECT id FROM expeditions WHERE hidden=0 AND end IS NOT NULL ORDER BY start DESC LIMIT ?)) "
+                "ORDER BY start DESC", (recent,)).fetchall()
+            out = []
+            for r in rows:
+                ph = self.db.execute("SELECT ts, label FROM expedition_phases WHERE exp_id=? ORDER BY ts, id",
+                                     (r[0],)).fetchall()
+                # značky z logu: zaplacené zakázky rafinace během expedice (ledger „Rafinérie: zakázka“)
+                mk = self.db.execute("SELECT ts, diff FROM balance WHERE category='mining' AND label=? AND ts BETWEEN ? AND ? "
+                                     "ORDER BY ts", (HINT_LABELS["refinery_open"], r[2], r[3] or time.time())).fetchall()
+                out.append({"id": r[0], "name": r[1] or "", "start": r[2], "end": r[3], "scu": r[4], "trigger": r[5],
+                            "phases": [{"ts": p[0], "label": p[1] or ""} for p in ph],
+                            "marks": [{"ts": m[0], "amount": m[1]} for m in mk]})
+        return {"active": next((e for e in out if e["end"] is None), None),
+                "recent": [e for e in out if e["end"] is not None]}
+
+    def _active_expedition(self):
+        r = self.db.execute("SELECT id FROM expeditions WHERE end IS NULL AND hidden=0 ORDER BY start DESC LIMIT 1").fetchone()
+        return r[0] if r else None
+
+    EXP_TRIGGERS = ("hangar",)  # „Hangar Request Completed“ = povolení ATC (přistání i odlet) -> nastavit až před odletem
+
+    def expedition_start(self, name: str, phase: str = "", trigger: str | None = None) -> int:
+        """trigger = None -> běží hned; jinak čeká na první takovou událost z logu (expedition_trigger)."""
+        if trigger is not None and trigger not in self.EXP_TRIGGERS:
+            raise ValueError(trigger)
+        now = time.time()
+        with self.lock:
+            if self._active_expedition():
+                raise ValueError("already running")
+            eid = self.db.execute("INSERT INTO expeditions(name, start, trigger) VALUES (?,?,?)",
+                                  ((name or "").strip()[:60], now, trigger)).lastrowid
+            self.db.execute("INSERT INTO expedition_phases(exp_id, ts, label) VALUES (?,?,?)",
+                            (eid, now, (phase or "").strip()[:60]))
+            self.db.commit()
+            return eid
+
+    def expedition_trigger(self, kind: str | None, ts: float) -> bool:
+        """Událost z logu (nebo ruční „začít hned“ s kind=None) odstartuje čekající expedici.
+        Jen událost novější než nastavení – při čtení logu od začátku se staré řádky nechytí."""
+        with self.lock:
+            r = self.db.execute("SELECT id, start FROM expeditions WHERE end IS NULL AND hidden=0 AND trigger IS NOT NULL "
+                                "AND (? IS NULL OR trigger=?) ORDER BY start DESC LIMIT 1", (kind, kind)).fetchone()
+            if not r or ts < r[1]:
+                return False
+            self.db.execute("UPDATE expeditions SET start=?, trigger=NULL WHERE id=?", (ts, r[0]))
+            self.db.execute("UPDATE expedition_phases SET ts=? WHERE exp_id=?", (ts, r[0]))  # zatím jen první fáze
+            self.db.commit()
+            return True
+
+    def expedition_phase(self, label: str):
+        with self.lock:
+            eid = self._active_expedition()
+            if not eid or self.db.execute("SELECT trigger FROM expeditions WHERE id=?", (eid,)).fetchone()[0]:
+                raise ValueError("no running expedition")
+            self.db.execute("INSERT INTO expedition_phases(exp_id, ts, label) VALUES (?,?,?)",
+                            (eid, time.time(), (label or "").strip()[:60]))
+            self.db.commit()
+
+    def expedition_stop(self, scu: float | None = None):
+        with self.lock:
+            eid = self._active_expedition()
+            if not eid:
+                raise ValueError("no expedition")
+            self.db.execute("UPDATE expeditions SET end=?, scu=? WHERE id=?", (time.time(), scu, eid))
+            self.db.commit()
+
+    def expedition_hide(self, exp_id: int):
+        with self.lock:
+            self.db.execute("UPDATE expeditions SET hidden=1 WHERE id=?", (exp_id,))
             self.db.commit()
 
     def set_category(self, row_id: int, category: str | None, label: str | None, note: str | None) -> bool:
@@ -316,6 +487,44 @@ class Ledger:
             out[cat] = {"count": n, "income": inc, "expense": exp, "net": inc + exp}
         return out
 
+    @staticmethod
+    def _group_sales(trades):
+        """Seskupí prodeje jedné suroviny na jednom terminálu (mezery do SALE_GAP_S) do jednoho prodeje.
+
+        Při prodeji z beden zapíše hra jen počet a velikost beden, ne kolik v nich bylo – neplná bedna
+        vypadá jako plná, jen za méně peněz. Cena za SCU = cena nejdražší (plné) bedny v prodeji; když
+        prodej plnou bednu zjevně nemá (jediná nejdražší položka je levnější než dřív na tom terminálu),
+        vezme se cena plné bedny z předchozího prodeje. Množství = tržba / cena, nejvýš nominální.
+        Doplní do obchodů: qty (odhad), nominal, unit, group, ref_from (čas ceny z historie, jinak None)."""
+        open_g, last_ref, groups = {}, {}, []
+        for t in trades:
+            if t["type"] != "tdd_sell":
+                continue
+            key = (t["guid"], t["kiosk"])
+            g = open_g.get(key)
+            if not g or t["ts"] - g[-1]["ts"] > SALE_GAP_S:
+                g = open_g[key] = []
+                groups.append((key, g))
+            g.append(t)
+        for key, g in groups:
+            units = [t["unit"] for t in g if t["unit"]]
+            if not units:
+                continue
+            ref, ref_from = max(units), None
+            full_seen = sum(1 for u in units if u >= ref * 0.995) >= 2 or len(units) == 1 and len(g) == 1 and g[0]["qty"] >= 2
+            prev = last_ref.get(key)
+            if prev and not full_seen and prev[0] > ref * 1.02 and g[0]["ts"] - prev[1] < 30 * 86400:
+                ref, ref_from = prev[0], prev[1]
+            else:
+                last_ref[key] = (ref, g[-1]["ts"])
+            gid = g[0]["id"]
+            for t in g:
+                t["nominal"] = t["qty"]
+                t["qty"] = min(t["qty"], t["amount"] / ref) if t["qty"] else t["amount"] / ref
+                t["unit"] = ref
+                t["group"] = gid
+                t["ref_from"] = ref_from
+
     def tdd(self, env: str, since: float = 0):
         """Přehled TDD: obchody, suroviny, obchodní cesty (FIFO), trasy, nevyprodaný náklad, ceny."""
         names = self.names()
@@ -345,6 +554,7 @@ class Ledger:
                            "name": names.get(item) or f"komodita {item[:8]}", "kiosk": kiosk,
                            "kiosk_name": kname(kiosk), "qty": qty, "amount": amount,
                            "unit": amount / qty if qty else None, "mode": mode_at(ts)})
+        self._group_sales(trades)
 
         with self.lock:
             wo_rows = self.db.execute("SELECT id, ts, guid, note, qty FROM writeoffs WHERE env=? ORDER BY ts", (env,)).fetchall()
@@ -399,8 +609,33 @@ class Ledger:
                 "from": ", ".join(sources) if sources else None, "from_kiosks": src_kiosks,
                 "to": t["kiosk_name"] or (f"kiosk {t['kiosk']}" if t["kiosk"] else "?"),
                 "to_kiosk": t["kiosk"], "start": first_ts, "duration": (t["ts"] - first_ts) if first_ts else None,
-                "mode": t["mode"], "sell_id": t["id"],
+                "mode": t["mode"], "sell_id": t["id"], "group": t.get("group", t["id"]),
+                "unit": t["unit"], "ref_from": t.get("ref_from"),
+                "parts": [{"ts": t["ts"], "nominal": t.get("nominal", t["qty"]), "qty": t["qty"], "revenue": t["amount"]}],
             })
+
+        # jeden prodej po bednách = jeden řádek (položky zůstanou v „parts“)
+        merged = {}
+        for tr in trips:
+            m = merged.get(tr["group"])
+            if not m:
+                merged[tr["group"]] = tr
+                continue
+            for k in ("qty", "bought_qty", "unbought_qty", "cost", "revenue", "profit"):
+                m[k] += tr[k]
+            for k in tr["from_kiosks"]:
+                if k not in m["from_kiosks"]:
+                    m["from_kiosks"].append(k)
+            m["from"] = ", ".join(k["name"] or (f"kiosk {k['kiosk']}" if k["kiosk"] else "?")
+                                  for k in m["from_kiosks"]) or None
+            if tr["start"] and (not m["start"] or tr["start"] < m["start"]):
+                m["start"] = tr["start"]
+            m["ts"] = max(m["ts"], tr["ts"])
+            m["duration"] = (m["ts"] - m["start"]) if m["start"] else None
+            m["parts"] += tr["parts"]
+        trips = list(merged.values())
+        for tr in trips:
+            tr["estimated"] = any(p["qty"] < (p["nominal"] or 0) * 0.99 for p in tr["parts"]) or bool(tr["ref_from"])
 
         trips_in = [tr for tr in trips if tr["ts"] >= since]
         trades_in = [t for t in trades if t["ts"] >= since]
@@ -415,7 +650,7 @@ class Ledger:
             k = "buy" if t["type"] == "tdd_buy" else "sell"
             c[f"{k}_qty"] += t["qty"]
             c[f"{k}_amount"] += t["amount"]
-            c["trades"] += 1
+            c["trades"] += 1 if t.get("group", t["id"]) == t["id"] else 0  # prodej po bednách = jeden obchod
             c["last"] = max(c["last"], t["ts"])
         for tr in trips_in:
             if tr["guid"] in com:
@@ -459,7 +694,10 @@ class Ledger:
             "open": open_lots,
             "losses": sorted(losses_in, key=lambda lo: -lo["ts"]),
             "prices": [{"ts": t["ts"], "guid": t["guid"], "type": t["type"], "unit": t["unit"], "qty": t["qty"],
-                        "kiosk_name": t["kiosk_name"]} for t in trades_in if t["unit"]],
+                        "kiosk_name": t["kiosk_name"]} for t in trades_in if t["unit"] and t["type"] == "tdd_buy"]
+                      + [{"ts": tr["ts"], "guid": tr["guid"], "type": "tdd_sell", "unit": tr["unit"], "qty": tr["qty"],
+                          "kiosk_name": None if tr["to"].startswith("kiosk ") else tr["to"], "estimated": tr["estimated"]}
+                         for tr in trips_in if tr["unit"]],
             "terminals": terminals,
         }
 

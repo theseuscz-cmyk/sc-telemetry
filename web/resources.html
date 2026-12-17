@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-i18n="res.pageTitle">Suroviny – SC Telemetry</title>
+<script src="/i18n.js"></script>
+<script>/* motiv: uložená volba, jinak tmavý (stránka běží vedle hry) */
+document.documentElement.dataset.theme = localStorage.getItem("theme") || "dark";
+function toggleTheme() { const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = t; localStorage.setItem("theme", t); }
+</script>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f9; --surface: #ffffff;
+    --ink: #191919; --ink-2: #666666;
+    --grid: #e7e7e7; --axis: #c2c2c2;
+    --ring: rgba(11,11,11,0.10);
+    --accent: #257de0; --bad: #dc3c3d;
+    --sel: rgba(37,125,224,0.08);
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface: #191919;
+    --ink: #efefef; --ink-2: #9c9c9c;
+    --grid: #303030; --axis: #474747;
+    --ring: rgba(255,255,255,0.10);
+    --accent: #338ced; --bad: #eb6263;
+    --sel: rgba(51,140,237,0.16);
+  }
+  * { box-sizing: border-box; }
+  button.theme, button.lang { font: inherit; font-size: 14px; line-height: 1; cursor: pointer; border: 1px solid var(--axis);
+                 border-radius: 8px; padding: 4px 8px; background: var(--surface); color: var(--ink); }
+  button.theme:hover, button.lang:hover { background: var(--grid); }
+  :root[data-theme="dark"] button.theme::before { content: "☀"; }
+  :root:not([data-theme="dark"]) button.theme::before { content: "☾"; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 14px 20px 20px; }
+  header { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  h1 { font-size: 20px; margin: 0; font-weight: 600; }
+  a.back { color: var(--ink-2); text-decoration: none; font-size: 13px; border: 1px solid var(--axis); border-radius: 8px; padding: 3px 10px; }
+  a.back:hover { background: var(--grid); }
+  .hint { color: var(--ink-2); font-size: 12px; }
+  .card { background: var(--surface); border: 1px solid var(--ring); border-radius: 12px; padding: 12px 16px; margin-top: 12px; }
+  .card h2 { font-size: 15px; margin: 0 0 8px; font-weight: 600; }
+  form.add { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  input { font: inherit; font-size: 14px; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--axis); background: var(--page); color: var(--ink); }
+  input:focus { outline: none; border-color: var(--accent); }
+  input.res { width: 180px; } input.loc { width: 220px; } input.note { flex: 1; min-width: 160px; }
+  input.search { width: 260px; }
+  .btn { font: inherit; font-size: 13px; cursor: pointer; border-radius: 8px; padding: 5px 12px; border: 1px solid var(--axis); background: var(--surface); color: var(--ink); }
+  .btn:hover { background: var(--grid); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary:hover { filter: brightness(1.1); }
+  .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+  td { padding: 6px 8px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+  td.name { width: 200px; font-weight: 600; }
+  td.name .count { font-weight: 400; color: var(--ink-2); font-size: 12px; margin-left: 6px; }
+  .locs { display: flex; flex-wrap: wrap; gap: 6px; }
+  .loc { display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--axis); border-radius: 8px; padding: 2px 2px 2px 10px; background: var(--page); }
+  .loc .n { color: var(--ink-2); font-size: 12px; margin-left: 4px; }
+  .loc button { font: inherit; font-size: 12px; border: 0; background: none; color: var(--ink-2); cursor: pointer; padding: 0 6px; border-radius: 6px; }
+  .loc button:hover { background: var(--grid); color: var(--ink); }
+  .loc button.del:hover { color: var(--bad); }
+  .loc.edit { padding: 2px; gap: 4px; }
+  .loc.edit input { font-size: 13px; padding: 2px 6px; }
+  td.setup { width: 34%; }
+  .setup .txt { display: block; cursor: pointer; border: 1px dashed transparent; border-radius: 8px; padding: 2px 8px; font-size: 13px; }
+  .setup .txt:hover { border-color: var(--axis); background: var(--page); }
+  .setup .txt.none { color: var(--ink-2); }
+  .setup .lbl { color: var(--ink-2); font-size: 11px; padding: 0 8px; }
+  .setup input { width: 100%; font-size: 13px; padding: 3px 8px; }
+  mark { background: var(--sel); color: inherit; border-radius: 3px; }
+  .empty { color: var(--ink-2); padding: 24px 0; text-align: center; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <a class="back" href="/" data-i18n="tdd.back">← Bilance</a>
+    <h1 data-i18n="res.h1">Suroviny</h1>
+    <button class="theme" onclick="toggleTheme()" title="Přepnout světlý / tmavý režim" data-i18n-title="theme.title"></button>
+    <button class="lang" onclick="toggleLang()" title="Switch to English" data-i18n="lang.btn" data-i18n-title="lang.btnTitle">EN</button>
+    <span class="hint" data-i18n="res.hint">Tvoje poznámky, kde co najdeš. Nic se nestahuje – jen to, co si zapíšeš.</span>
+  </header>
+
+  <section class="card">
+    <h2 data-i18n="res.add.title">Přidat</h2>
+    <form class="add" id="add" autocomplete="off">
+      <input class="res" id="fRes" list="resList" required data-i18n-placeholder="res.ph.res" placeholder="Surovina (např. Aslarite)">
+      <input class="loc" id="fLoc" list="locList" required data-i18n-placeholder="res.ph.loc" placeholder="Lokace (např. Arc-L5)">
+      <input class="note" id="fNote" data-i18n-placeholder="res.ph.note" placeholder="Poznámka (nepovinné – ručně, asteroidy, hodně…)">
+      <button class="btn primary" type="submit" data-i18n="res.add.btn">Přidat</button>
+    </form>
+  </section>
+
+  <section class="card">
+    <div class="toolbar">
+      <h2 data-i18n="res.list.title" style="margin:0">Kde co najdu</h2>
+      <input class="search" id="q" type="search" data-i18n-placeholder="res.ph.search" placeholder="Hledat surovinu nebo lokaci…">
+    </div>
+    <table><tbody id="list"></tbody></table>
+  </section>
+  <datalist id="resList"></datalist>
+  <datalist id="locList"></datalist>
+</main>
+
+<script>
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const post = (body) => fetch("/api/resources", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+let items = [], setups = {}, editing = null, editingSetup = null;
+
+
+function onLangChange() { draw(); }
+
+async function load() {
+  if (editing || editingSetup) return;
+  const d = await (await fetch("/api/resources")).json();
+  items = d.items; setups = d.setups || {}; syncLang(d.lang); draw();
+}
+
+function hl(s, q) {
+  if (!q) return esc(s);
+  const i = s.toLowerCase().indexOf(q);
+  return i < 0 ? esc(s) : esc(s.slice(0, i)) + "<mark>" + esc(s.slice(i, i + q.length)) + "</mark>" + esc(s.slice(i + q.length));
+}
+
+function draw() {
+  const q = document.getElementById("q").value.trim().toLowerCase();
+  const uniq = k => [...new Set(items.map(i => i[k]))].sort((a, b) => a.localeCompare(b));
+  document.getElementById("resList").innerHTML = uniq("res").map(v => `<option value="${esc(v)}">`).join("");
+  document.getElementById("locList").innerHTML = uniq("loc").map(v => `<option value="${esc(v)}">`).join("");
+
+  const groups = {};
+  for (const i of items) (groups[i.res.toLowerCase()] ||= {name: i.res, locs: []}).locs.push(i);
+  let rows = Object.values(groups).sort((a, b) => a.name.localeCompare(b.name));
+  if (q) rows = rows.map(g => (g.name + " " + (setups[g.name.toLowerCase()] || "")).toLowerCase().includes(q) ? g
+                  : {...g, locs: g.locs.filter(l => (l.loc + " " + l.note).toLowerCase().includes(q))}).filter(g => g.locs.length);
+  const tb = document.getElementById("list");
+  if (!rows.length) { tb.innerHTML = `<tr><td class="empty">${t(items.length ? "res.noMatch" : "res.empty")}</td></tr>`; return; }
+  tb.innerHTML = rows.map(g => `<tr><td class="name">${hl(g.name, q)}<span class="count">${g.locs.length}×</span></td><td><div class="locs">`
+    + g.locs.sort((a, b) => a.loc.localeCompare(b.loc)).map(l => editing === l.id
+      ? `<span class="loc edit" data-id="${l.id}"><input class="eres" value="${esc(l.res)}" size="12"><input class="eloc" value="${esc(l.loc)}" size="14">`
+        + `<input class="enote" value="${esc(l.note)}" size="16" placeholder="${esc(t("res.ph.noteShort"))}">`
+        + `<button class="save" title="${esc(t("res.save"))}">✓</button><button class="cancel" title="${esc(t("res.cancel"))}">✕</button></span>`
+      : `<span class="loc">${hl(l.loc, q)}${l.note ? `<span class="n">· ${hl(l.note, q)}</span>` : ""}`
+        + `<button class="ed" data-id="${l.id}" title="${esc(t("res.edit"))}">✎</button><button class="del" data-id="${l.id}" title="${esc(t("res.del"))}">×</button></span>`
+    ).join("") + `</div></td>${setupCell(g.name, q)}</tr>`).join("");
+
+  tb.querySelectorAll("button.ed").forEach(b => b.onclick = () => { editing = +b.dataset.id; draw();
+    tb.querySelector(".loc.edit .eloc")?.focus(); });
+  tb.querySelectorAll("button.del").forEach(b => b.onclick = async () => {
+    const it = items.find(i => i.id === +b.dataset.id);
+    if (!confirm(t("res.confirmDel", {res: it.res, loc: it.loc}))) return;
+    await post({delete: it.id}); load();
+  });
+  tb.querySelectorAll(".setup .txt").forEach(s => s.onclick = () => { editingSetup = s.dataset.res; draw();
+    const i = tb.querySelector(".setup input"); if (i) { i.focus(); i.select(); } });
+  const sIn = tb.querySelector(".setup input");
+  if (sIn) {
+    const done = async save => {
+      if (!editingSetup) return;
+      const res = editingSetup; editingSetup = null;
+      if (save) await post({setup: {res, text: sIn.value}});
+      load();
+    };
+    sIn.onkeydown = e => { if (e.key === "Enter") done(true); if (e.key === "Escape") done(false); };
+    sIn.onblur = () => done(true);
+  }
+  const box = tb.querySelector(".loc.edit");
+  if (box) {
+    const save = async () => {
+      const r = await post({edit: {id: +box.dataset.id, res: box.querySelector(".eres").value,
+                                   loc: box.querySelector(".eloc").value, note: box.querySelector(".enote").value}});
+      if (!r.ok) { alert(t("res.need")); return; }
+      editing = null; load();
+    };
+    const cancel = () => { editing = null; draw(); };
+    box.querySelector(".save").onclick = save; box.querySelector(".cancel").onclick = cancel;
+    box.querySelectorAll("input").forEach(i => i.onkeydown = e => { if (e.key === "Enter") save(); if (e.key === "Escape") cancel(); });
+  }
+}
+
+function setupCell(name, q) {
+  const key = name.toLowerCase(), txt = setups[key] || "";
+  if (editingSetup === key)
+    return `<td class="setup"><div class="lbl">${t("res.setup")}</div><input value="${esc(txt)}" placeholder="${esc(t("res.setupPh"))}"></td>`;
+  return `<td class="setup"><div class="lbl">${t("res.setup")}</div><span class="txt${txt ? "" : " none"}" data-res="${esc(key)}" title="${esc(t("res.setupTitle"))}">`
+    + `${txt ? hl(txt, q) : "+ " + esc(t("res.setupAdd"))}</span></td>`;
+}
+
+document.getElementById("q").oninput = draw;
+document.getElementById("add").onsubmit = async e => {
+  e.preventDefault();
+  const f = id => document.getElementById(id);
+  const r = await post({add: {res: f("fRes").value, loc: f("fLoc").value, note: f("fNote").value}});
+  if (!r.ok) { alert(t("res.need")); return; }
+  f("fLoc").value = ""; f("fNote").value = ""; f("fLoc").focus();  // surovina zůstane – víc lokací za sebou
+  load();
+};
+
+load();
+setInterval(load, 15000);  // změna jazyka z tray menu
+</script>
+</body>
+</html>

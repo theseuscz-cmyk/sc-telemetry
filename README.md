@@ -15,19 +15,26 @@ A small Windows tray app that tracks your **aUEC balance** from the game's local
 **where the money came from and went** by reading `Game.log`:
 
 - current balance, last hour, this / last play session (incl. aUEC/h); balance chart over play time only,
-  per hour and per session; tint by play style (Default / Profit / For Fun)
+  per hour, per session and **per section**; tint by your own **play styles** (name + colour, up to 8)
 - transactions sorted into sections – **TDD trading, vehicles, purchases, sales, contracts, upkeep**
   (fuel / ammo, ASOP terminal, food stands), mining / refinery (incl. refinery sales), ship rentals –
   anything unknown lands in *Unassigned*
   and can be sorted by hand
-- **TDD overview**: trade runs (FIFO buy → sell, even weeks apart), margins per commodity, routes,
-  price history, unsold cargo with write-off for lost cargo
+- **TDD overview**: trade runs (FIFO buy → sell, even weeks apart; split sales grouped), margins per
+  commodity, routes, price history, unsold cargo with write-off for lost cargo
 - **combat**: NPC kills via the *Call to Arms* contract reward, own deaths, times downed
 - **savings goal**: how much is left and an ETA at the pace of the last hour / session / 3 sessions
 - **ship rentals**: countdown to the end of each rental (read from the log, incl. free IAE rentals;
   manual entry too)
+- **refinery**: a paid work order is offered for a countdown (type in the time from the terminal) and
+  you get a browser notification when it's done
+- **expedition stopwatch**: named phases (e.g. mining, haul, refinery), optional start on hangar
+  departure clearance, SCU at the end → SCU/h; refinery orders appear in the phase list by themselves
+- **blueprints** (`/blueprinty`): every blueprint you received, read from the log incl. older log backups;
+  armour as a set × piece grid, the rest by category, with your own notes
+- **resources** (`/suroviny`): your own notes on where to find what
 - dark / light theme, **English / Czech** UI, opens on your second monitor when the game starts
-  (single monitor: click the tray icon)
+  (single monitor: click the tray icon); cards that aren't in use fold into buttons
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/tdd-light.jpg">
@@ -48,7 +55,7 @@ The app has a dark and a light theme – the pictures follow your GitHub theme.
 
 > ⚠️ **The app relies on the game's telemetry, which CIG does not officially document.** It works on
 > **LIVE**; on **PTU** and in new versions (e.g. **5.0**) it is not guaranteed – CIG may switch it off when
-> deploying a new version (PTU 5.0 has it off right now). Without telemetry no balance is recorded, so no
+> deploying a new version (on PTU 5.0 it was off as of 11/2026). Without telemetry no balance is recorded, so no
 > balance, sections or TDD stats either; your collected history stays viewable. The app detects this and
 > shows "game is running, but telemetry is unavailable".
 

@@ -22,7 +22,7 @@
 
 > ⚠️ **Aplikace stojí na telemetrii hry, kterou CIG oficiálně nedokumentuje.** Funguje na **LIVE**;
 > na **PTU** ani v nových verzích (např. **5.0**) funkčnost zaručená není – CIG ji při nasazení nové verze
-> může vypnout (PTU 5.0 ji má teď vypnutou). Bez telemetrie se nezapisuje zůstatek, a tím ani bilance,
+> může vypnout (na PTU 5.0 byla v 11/2026 vypnutá). Bez telemetrie se nezapisuje zůstatek, a tím ani bilance,
 > sekce a TDD přehled; nasbíraná historie zůstává k prohlížení. Aplikace to pozná a ukáže
 > „hra běží, ale telemetrie je nedostupná“.
 
@@ -50,10 +50,18 @@ Lokální aplikace, která čte telemetrii Star Citizen (gRPC `127.0.0.1:2942`, 
 a na `http://localhost:8765` ukazuje:
 
 - aktuální zůstatek, bilanci za poslední hodinu a za aktuální / poslední herní sezení,
-- graf zůstatku v čase (jen doba, kdy hra běžela – pauzy mezi sezeními se stáhnou do přerušované čáry), bilanci po hodinách a po herních sezeních (včetně aUEC/h),
+- graf zůstatku v čase (jen doba, kdy hra běžela – pauzy mezi sezeními se stáhnou do přerušované čáry), bilanci po hodinách, po herních sezeních (včetně aUEC/h) a **podle sekcí**,
 - posledních 10 změn,
 - **cíl** (na co šetříš): kolik zbývá a odhad času při tempu poslední hodiny / sezení / 3 sezení,
-- **pronájmy lodí**: odpočet do konce pronájmu (z logu, i zdarma z IAE; jde zadat i ručně).
+- **pronájmy lodí**: odpočet do konce pronájmu (z logu, i zdarma z IAE; jde zadat i ručně),
+- **rafinérie**: zaplacenou zakázku nabídne k odpočtu (dobu opíšeš z terminálu), po dokončení upozorní prohlížeč,
+- **expedice**: stopky s pojmenovanými fázemi (těžba, převoz, rafinérie…), start hned nebo až po povolení
+  k odletu z hangáru, na konci SCU → SCU/h; zakázky rafinace se do fází vloží samy,
+- **blueprinty** (`/blueprinty`): všechny získané blueprinty z logu (i ze starších záloh logu), zbroj jako
+  mřížka sada × díl, zbytek podle kategorií, k nim vlastní poznámky,
+- **suroviny** (`/suroviny`): tvoje poznámky, kde co najdeš.
+
+Karty, které zrovna nic nedělají (cíl, pronájmy, rafinérie, expedice), se sbalí do tlačítek.
 
 Běží na pozadí s ikonou v liště (`tray.py`). Jakmile se hra připojí, otevře graf na vedlejším monitoru – jen pokud nějaký je; s jedním monitorem
 se otevírá jen klikem na ikonu (běžné okno, ne přes celou obrazovku).
@@ -94,8 +102,10 @@ Komodity a TDD terminály jsou v logu jen jako ID – kliknutím na ně je pojme
 
 ## Styl hry
 
-Default / Profit / For Fun – přepíná se na stránce nebo z menu ikony v liště a platí od okamžiku přepnutí.
-Graf zůstatku je podle něj podbarvený (Default bez barvy, Profit zeleně, For Fun modře).
+Default + až 8 vlastních stylů (název a barva; výchozí jsou Profit a For Fun). Přidávají se tlačítkem +
+na stránce, pravé tlačítko na stylu = upravit / smazat. Přepíná se na stránce nebo z menu ikony v liště
+a platí od okamžiku přepnutí. Graf zůstatku je podle něj podbarvený (Default bez barvy); úseky smazaného
+stylu zešednou, data zůstanou. Styly jsou v datové složce v `styly.json`.
 
 Prahy jsou na začátku `app.py` (`WIPE_MAX`, `WIPE_MIN_DROP`, `SESSION_MERGE_S`, `DEBOUNCE_S`).
 
@@ -114,7 +124,7 @@ Test bez hry: `start.bat --mock` (falešná data, ukládá se zvlášť do `data
 - `app.py` – sběr z gRPC + webový server
 - `tray.py` – ikona v liště, okno na vedlejším monitoru
 - `logwatch.py` – čtení Game.log, `ledger.py` – párování a sekce
-- `web/index.html` – stránka s grafy
+- `web/index.html` – stránka s grafy, `web/tdd.html` – TDD přehled, `web/blueprints.html`, `web/resources.html`
 - `mock_server.py` – falešná hra pro testování
 - `proto/` – schéma vytažené z `StarCitizen.exe`, `gen/` – z něj vygenerovaný kód
 - `dump_proto.py` – vytažení schématu z exe (po patchi spustit znovu, viz níže)

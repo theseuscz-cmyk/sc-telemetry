@@ -20,7 +20,7 @@ function toggleTheme() { const t = document.documentElement.dataset.theme === "d
     --ring: rgba(11,11,11,0.10);
     --buy: #257de0; --sell: #f47230;
     --good: #006c10; --bad: #dc3c3d;
-    --m-profit: #0aac23; --m-fun: #257de0; --m-default: #8a8a8a;
+    --m-default: #8a8a8a;
     --sel: rgba(37,125,224,0.08);
   }
   :root[data-theme="dark"] {
@@ -31,7 +31,6 @@ function toggleTheme() { const t = document.documentElement.dataset.theme === "d
     --ring: rgba(255,255,255,0.10);
     --buy: #338ced; --sell: #e76624;
     --good: #53c556; --bad: #eb6263;
-    --m-fun: #338ced;
     --sel: rgba(51,140,237,0.16);
   }
   * { box-sizing: border-box; }
@@ -76,6 +75,8 @@ function toggleTheme() { const t = document.documentElement.dataset.theme === "d
   th.l, td.l { text-align: left; }
   th { color: var(--ink-2); font-weight: 500; font-size: 12px; }
   td.wrap { white-space: normal; }
+  tr.part td { color: var(--ink-2); font-size: 12px; padding-top: 2px; padding-bottom: 2px; }
+  .caret { display: inline-block; width: 14px; color: var(--ink-2); font-size: 13px; }
   tr.click { cursor: pointer; } tr.click:hover td { background: var(--page); }
   tr.selected td { background: var(--sel); }
   .tag { font-size: 11px; border: 1px solid var(--axis); border-radius: 6px; padding: 0 5px; color: var(--ink-2); }
@@ -127,10 +128,11 @@ function toggleTheme() { const t = document.documentElement.dataset.theme === "d
         <div class="card-head"><h2 data-i18n="tdd.com.title">Suroviny</h2><span class="hint" data-i18n="tdd.com.hint">klikni na surovinu = filtr cest a graf cen</span></div>
         <table><thead><tr><th class="l" data-i18n="tdd.th.commodity">Surovina</th><th data-i18n="tdd.th.boughtScu">Nakoupeno SCU</th><th data-i18n="tdd.th.avgBuy">Ø nákup/SCU</th><th data-i18n="tdd.th.soldScu">Prodáno SCU</th><th data-i18n="tdd.th.avgSell">Ø prodej/SCU</th><th data-i18n="tdd.th.margin">Marže/SCU</th><th data-i18n="tdd.th.profit">Zisk</th><th data-i18n="tdd.th.trades">Obchodů</th><th data-i18n="tdd.th.last">Naposledy</th></tr></thead>
           <tbody id="com"></tbody></table>
+        <div class="pager" id="cPager"><span id="cInfo"></span><span><button class="btn" id="cPrev">←</button><button class="btn" id="cNext">→</button></span></div>
       </section>
       <section class="card">
         <div class="card-head"><h2 data-i18n="tdd.trips.title">Obchodní cesty</h2><span class="hint" data-i18n="tdd.trips.hint">klikni na terminál = pojmenovat</span></div>
-        <table><thead><tr><th class="l" data-i18n="tdd.th.sale">Prodej</th><th class="l" data-i18n="tdd.th.commodity">Surovina</th><th>SCU</th><th class="l" data-i18n="tdd.th.fromTo">Odkud → kam</th><th data-i18n="tdd.th.cost">Náklad</th><th data-i18n="tdd.th.revenue">Tržba</th><th data-i18n="tdd.th.profit">Zisk</th><th data-i18n="tdd.th.profitScu">Zisk/SCU</th><th data-i18n="tdd.th.duration">Délka</th><th>aUEC/h</th></tr></thead>
+        <table><thead><tr><th class="l" data-i18n="tdd.th.sale">Prodej</th><th class="l" data-i18n="tdd.th.commodity">Surovina</th><th>SCU</th><th data-i18n="tdd.th.unit">Cena/SCU</th><th class="l" data-i18n="tdd.th.fromTo">Odkud → kam</th><th data-i18n="tdd.th.cost">Náklad</th><th data-i18n="tdd.th.revenue">Tržba</th><th data-i18n="tdd.th.profit">Zisk</th><th data-i18n="tdd.th.profitScu">Zisk/SCU</th><th data-i18n="tdd.th.duration">Délka</th><th>aUEC/h</th></tr></thead>
           <tbody id="trips"></tbody></table>
         <div class="pager"><span id="pinfo"></span><span><button class="btn" id="prev" data-i18n="pager.newer">← novější</button><button class="btn" id="next" data-i18n="pager.older">starší →</button></span></div>
       </section>
@@ -144,10 +146,12 @@ function toggleTheme() { const t = document.documentElement.dataset.theme === "d
       <section class="card">
         <div class="card-head"><h2 data-i18n="tdd.routes.title">Trasy</h2><span class="hint" data-i18n="tdd.routes.hint">jen cesty s nákupem</span></div>
         <table><thead><tr><th class="l" data-i18n="tdd.th.fromTo">Odkud → kam</th><th data-i18n="tdd.th.trips">Cest</th><th>SCU</th><th data-i18n="tdd.th.profit">Zisk</th><th data-i18n="tdd.th.profitScu">Zisk/SCU</th><th data-i18n="tdd.th.avgDuration">Ø délka</th></tr></thead><tbody id="routes"></tbody></table>
+        <div class="pager" id="rPager"><span id="rInfo"></span><span><button class="btn" id="rPrev">←</button><button class="btn" id="rNext">→</button></span></div>
       </section>
       <section class="card">
         <div class="card-head"><h2 data-i18n="tdd.open.title">Nevyprodaný náklad</h2><span class="hint" data-i18n="tdd.open.hint">čeká na prodej (i ve skladu) · ztracený náklad odepiš</span></div>
         <table><thead><tr><th class="l" data-i18n="tdd.th.commodity">Surovina</th><th>SCU</th><th data-i18n="tdd.th.cost">Náklad</th><th data-i18n="tdd.th.boughtSince">Nakoupeno od</th><th></th></tr></thead><tbody id="open"></tbody></table>
+        <div class="pager" id="oPager"><span id="oInfo"></span><span><button class="btn" id="oPrev">←</button><button class="btn" id="oNext">→</button></span></div>
       </section>
     </div>
   </div>
@@ -162,6 +166,9 @@ const fmtShort = v => { const a = Math.abs(v);
   if (a >= 1e3) return (v / 1e3).toLocaleString(locale(), {maximumFractionDigits: 1}) + " k";
   return fmt.format(Math.round(v)); };
 const n0 = v => v == null ? "–" : fmt.format(Math.round(v));
+const n1 = v => v == null ? "–" : v.toLocaleString(locale(), {maximumFractionDigits: 1});
+const scu = (v, est) => est ? `≈ ${n1(v)}` : n1(v);
+const hms = ts => new Date(ts * 1000).toLocaleTimeString(locale(), {hour: "2-digit", minute: "2-digit", second: "2-digit"});
 const signed = v => (v > 0 ? "+" : v < 0 ? "−" : "") + fmt.format(Math.abs(Math.round(v)));
 const cls = v => v > 0 ? "up" : v < 0 ? "down" : "";
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
@@ -172,14 +179,32 @@ const dur = s => { if (s == null) return "–"; const m = Math.round(s / 60);
   return m < 60 ? `${m} ${t("unit.min")}` : `${Math.floor(m / 60)} ${t("unit.h")} ${String(m % 60).padStart(2, "0")} ${t("unit.m")}`; };
 const el = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent && parent.appendChild(e); return e; };
 const post = (url, body) => fetch(url, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
-const MODE_COLOR = {default: "var(--m-default)", profit: "var(--m-profit)", fun: "var(--m-fun)"};
-const MODE_NAME = {default: "Default", profit: "Profit", fun: "For Fun"};
+const styleOf = id => (data && data.styles || []).find(s => s.id === id);
+const modeColor = id => (styleOf(id) || {}).color || "var(--m-default)";  // Default i smazaný styl = šedá
+const modeName = id => id === "default" ? "Default" : (styleOf(id) || {}).name || t("style.deleted");
 
+const expanded = new Set();  // rozbalené prodeje (group id)
 let env = new URLSearchParams(location.search).get("env"), period = "all", sel = null, data = null, offset = 0, naming = false;
-const PAGE = 10;
+const PAGE = 10, COM_PAGE = 10, SIDE_PAGE = 5;
+let comOffset = 0;
+// malé stránkování tabulek (Suroviny / Trasy / Nevyprodaný náklad): pg.x = offset, ukáže pager jen když je co listovat
+const pg = {r: 0, o: 0};
+function pageOf(k, list, size, redraw) {
+  const n = list.length;
+  if (pg[k] >= n) pg[k] = Math.max(0, Math.floor((n - 1) / size) * size);
+  document.getElementById(k + "Pager").style.display = n > size ? "" : "none";
+  document.getElementById(k + "Info").textContent = t("pager.page", {p: Math.floor(pg[k] / size) + 1, pages: Math.max(1, Math.ceil(n / size))});
+  const prev = document.getElementById(k + "Prev"), next = document.getElementById(k + "Next");
+  prev.disabled = pg[k] === 0; next.disabled = pg[k] + size >= n;
+  prev.onclick = () => { pg[k] = Math.max(0, pg[k] - size); redraw(data); };
+  next.onclick = () => { pg[k] += size; redraw(data); };
+  return list.slice(pg[k], pg[k] + size);
+}
 
-document.getElementById("period").onchange = e => { period = e.target.value; offset = 0; load(); };
-document.getElementById("envs").onclick = e => { const b = e.target.closest("button"); if (b) { env = b.dataset.env; sel = null; offset = 0; load(); } };
+document.getElementById("period").onchange = e => { period = e.target.value; offset = comOffset = pg.r = pg.o = 0; load(); };
+document.getElementById("envs").onclick = e => { const b = e.target.closest("button"); if (b) { env = b.dataset.env; sel = null; offset = comOffset = 0; load(); } };
+document.getElementById("cPrev").onclick = () => { comOffset = Math.max(0, comOffset - COM_PAGE); drawCommodities(data); };
+document.getElementById("cNext").onclick = () => { comOffset += COM_PAGE; drawCommodities(data); };
 document.getElementById("prev").onclick = () => { offset = Math.max(0, offset - PAGE); draw(); };
 document.getElementById("next").onclick = () => { offset += PAGE; draw(); };
 
@@ -199,7 +224,7 @@ async function load() {
 /* volá i18n.js po přepnutí jazyka */
 function onLangChange() { if (data && !naming) draw(); }
 
-function select(guid) { sel = sel === guid ? null : guid; offset = 0; draw(); }
+function select(guid) { sel = sel === guid ? null : guid; offset = pg.r = pg.o = 0; draw(); }
 
 function draw() {
   const d = data;
@@ -239,8 +264,14 @@ function drawTiles(d) {
 
 function drawCommodities(d) {
   const tb = document.getElementById("com");
-  if (!d.commodities.length) { tb.innerHTML = `<tr><td colspan="9" class="empty">${t("tdd.com.empty")}</td></tr>`; return; }
-  tb.replaceChildren(...d.commodities.map(c => {
+  const n = d.commodities.length;
+  if (comOffset >= n) comOffset = Math.max(0, Math.floor((n - 1) / COM_PAGE) * COM_PAGE);
+  document.getElementById("cPager").style.display = n > COM_PAGE ? "" : "none";
+  document.getElementById("cInfo").textContent = t("pager.page", {p: Math.floor(comOffset / COM_PAGE) + 1, pages: Math.max(1, Math.ceil(n / COM_PAGE))});
+  document.getElementById("cPrev").disabled = comOffset === 0;
+  document.getElementById("cNext").disabled = comOffset + COM_PAGE >= n;
+  if (!n) { tb.innerHTML = `<tr><td colspan="9" class="empty">${t("tdd.com.empty")}</td></tr>`; return; }
+  tb.replaceChildren(...d.commodities.slice(comOffset, comOffset + COM_PAGE).map(c => {
     const tr = document.createElement("tr"); tr.className = "click" + (c.guid === sel ? " selected" : ""); tr.onclick = () => select(c.guid);
     const margin = c.avg_buy != null && c.avg_sell != null ? c.avg_sell - c.avg_buy : null;
     tr.innerHTML = `<td class="l"><b>${esc(c.name)}</b></td><td>${c.buy_qty ? n0(c.buy_qty) : "–"}</td><td>${n0(c.avg_buy)}</td>`
@@ -259,24 +290,37 @@ function drawTrips(d) {
   const all = d.trips.filter(t => !sel || t.guid === sel);
   const rows = all.slice(offset, offset + PAGE);
   const tb = document.getElementById("trips");
-  if (!rows.length) tb.innerHTML = `<tr><td colspan="10" class="empty">${t("tdd.trips.empty")}</td></tr>`;
+  if (!rows.length) tb.innerHTML = `<tr><td colspan="11" class="empty">${t("tdd.trips.empty")}</td></tr>`;
   else tb.innerHTML = rows.map(tr => {
     const from = tr.from_kiosks.length ? tr.from_kiosks.map(k => termSpan(k.kiosk, k.name)).join(", ") : `<span class="tag" title="${esc(t("tdd.noBuyTitle"))}">${t("tdd.noBuy")}</span>`;
     const perScu = tr.bought_qty ? tr.profit / tr.qty : null;
     // aUEC/h jen u cest do 12 h – u delších (sklad, víc sezení) by zahrnovalo i čas mimo hru
     const ph = tr.duration && tr.duration > 300 && tr.duration <= 12 * 3600 ? tr.profit / (tr.duration / 3600) : null;
     const part = tr.unbought_qty > 0 && tr.bought_qty > 0 ? ` <span class="tag" title="${esc(t("tdd.partTitle", {n: n0(tr.unbought_qty)}))}">${t("tdd.part")}</span>` : "";
-    return `<tr><td class="l"><span class="mdot" style="background:${MODE_COLOR[tr.mode]}" title="${esc(t("tdd.modeTitle", {m: MODE_NAME[tr.mode]}))}"></span>${dhm(tr.ts)}</td>`
-      + `<td class="l">${esc(tr.name)}</td><td>${n0(tr.qty)}</td>`
+    const multi = tr.parts.length > 1, open = multi && expanded.has(tr.group);
+    const estTitle = tr.ref_from ? t("tdd.estHist", {d: dshort(tr.ref_from)}) : t("tdd.estTitle");
+    const qty = tr.estimated ? `<span title="${esc(estTitle)}">${scu(tr.qty, true)}</span>` : scu(tr.qty);
+    const caret = multi ? `<span class="caret">${open ? "▾" : "▸"}</span>` : `<span class="caret"></span>`;
+    let html = `<tr${multi ? ` class="click" data-group="${tr.group}" title="${esc(t("tdd.expandTitle"))}"` : ""}><td class="l">${caret}<span class="mdot" style="background:${modeColor(tr.mode)}" title="${esc(t("tdd.modeTitle", {m: modeName(tr.mode)}))}"></span>${dhm(tr.ts)}</td>`
+      + `<td class="l">${esc(tr.name)}${multi ? ` <span class="tag">${tn("tdd.items", tr.parts.length)}</span>` : ""}</td><td>${qty}</td><td>${tr.unit ? n0(tr.unit) : "–"}</td>`
       + `<td class="l wrap">${from} → ${termSpan(tr.to_kiosk, tr.to.startsWith("kiosk ") ? null : tr.to)}${part}</td>`
       + `<td>${tr.cost ? n0(tr.cost) : "–"}</td><td>${n0(tr.revenue)}</td><td class="${cls(tr.profit)}">${signed(tr.profit)}</td>`
       + `<td class="${perScu == null ? "" : cls(perScu)}">${perScu == null ? "–" : signed(perScu)}</td><td>${dur(tr.duration)}</td>`
       + `<td class="${ph == null ? "" : cls(ph)}">${ph == null ? "–" : signed(ph)}</td></tr>`;
+    if (open) html += tr.parts.slice().sort((a, b) => a.ts - b.ts).map(p => {
+      const partial = p.qty < p.nominal * 0.99;  // tržby jsou zaokrouhlené na celé aUEC
+      return `<tr class="part"><td class="l" style="padding-left:34px">${hms(p.ts)}</td><td></td><td>${scu(p.qty, partial)}</td>`
+        + `<td></td><td class="l">${t("tdd.boxNominal", {n: n1(p.nominal)})}${partial ? ` <span class="tag">${t("tdd.partial")}</span>` : ""}</td>`
+        + `<td></td><td>${n0(p.revenue)}</td><td colspan="4"></td></tr>`;
+    }).join("");
+    return html;
   }).join("");
   document.getElementById("pinfo").textContent = `${tn("tdd.sales", all.length)} · ${t("pager.page", {p: Math.floor(offset / PAGE) + 1, pages: Math.max(1, Math.ceil(all.length / PAGE))})}`;
   document.getElementById("prev").disabled = offset === 0;
   document.getElementById("next").disabled = offset + PAGE >= all.length;
-  tb.querySelectorAll("[data-kiosk]").forEach(s => s.onclick = () => nameTerminal(s));
+  tb.querySelectorAll("[data-kiosk]").forEach(s => s.onclick = e => { e.stopPropagation(); nameTerminal(s); });
+  tb.querySelectorAll("tr[data-group]").forEach(r => r.onclick = () => {
+    const g = +r.dataset.group; expanded.has(g) ? expanded.delete(g) : expanded.add(g); drawTrips(data); });
 }
 
 function nameTerminal(span) {
@@ -297,8 +341,9 @@ function nameTerminal(span) {
 function drawRoutes(d) {
   const rs = d.routes.filter(r => !sel || r.goods.includes((d.commodities.find(c => c.guid === sel) || {}).name));
   const tb = document.getElementById("routes");
+  const page = pageOf("r", rs, SIDE_PAGE, drawRoutes);
   if (!rs.length) { tb.innerHTML = `<tr><td colspan="6" class="empty">${t("tdd.routes.empty")}</td></tr>`; return; }
-  tb.innerHTML = rs.slice(0, 8).map(r => `<tr><td class="l wrap">${esc(r.from)} → ${esc(r.to)}<div class="hint">${esc(r.goods.join(", "))}</div></td>`
+  tb.innerHTML = page.map(r => `<tr><td class="l wrap">${esc(r.from)} → ${esc(r.to)}<div class="hint">${esc(r.goods.join(", "))}</div></td>`
     + `<td>${r.trips}</td><td>${n0(r.qty)}</td><td class="${cls(r.profit)}">${signed(r.profit)}</td>`
     + `<td class="${cls(r.profit)}">${r.qty ? signed(r.profit / r.qty) : "–"}</td><td>${dur(r.duration / r.trips)}</td></tr>`).join("");
 }
@@ -307,7 +352,8 @@ function drawOpen(d) {
   const tb = document.getElementById("open");
   const rows = d.open.filter(o => !sel || o.guid === sel);
   const losses = d.losses.filter(o => !sel || o.guid === sel).slice(0, 5);
-  let html = rows.length ? rows.map(o => `<tr><td class="l">${esc(o.name)}</td><td>${n0(o.qty)}</td><td>${n0(o.cost)}</td><td>${dhm(o.since)}</td>`
+  const page = pageOf("o", rows, SIDE_PAGE, drawOpen);
+  let html = rows.length ? page.map(o => `<tr><td class="l">${esc(o.name)}</td><td>${n0(o.qty)}</td><td>${n0(o.cost)}</td><td>${dhm(o.since)}</td>`
       + `<td><button class="btn" data-wo="${esc(o.guid)}" data-name="${esc(o.name)}" data-qty="${o.qty}" title="${esc(t("tdd.open.woTitle"))}">${t("tdd.open.wo")}</button></td></tr>`).join("")
     : `<tr><td colspan="5" class="empty">${t("tdd.open.empty")}</td></tr>`;
   if (losses.length) {
@@ -358,7 +404,7 @@ function drawPrices(d) {
       const c = el("circle", {cx: X(p.ts), cy: Y(p.unit), r: 5, fill: color, stroke: "var(--surface)", "stroke-width": 2}, svg);
       const hit = el("circle", {cx: X(p.ts), cy: Y(p.unit), r: 12, fill: "transparent"}, svg);
       hit.onmouseenter = () => {
-        tip.innerHTML = `<b>${fmt.format(Math.round(p.unit))} aUEC / SCU</b><br>${type === "tdd_buy" ? t("type.buy") : t("type.sell")} ·${fmt.format(p.qty)} SCU<br>${dhm(p.ts)}${p.kiosk_name ? " · " + esc(p.kiosk_name) : ""}`;
+        tip.innerHTML = `<b>${fmt.format(Math.round(p.unit))} aUEC / SCU</b><br>${type === "tdd_buy" ? t("type.buy") : t("type.sell")} · ${scu(p.qty, p.estimated)} SCU<br>${dhm(p.ts)}${p.kiosk_name ? " · " + esc(p.kiosk_name) : ""}`;
         tip.style.display = "block";
         tip.style.left = Math.min(Math.max(X(p.ts) - tip.offsetWidth / 2, 0), W - tip.offsetWidth) + "px";
         tip.style.top = (Y(p.unit) - tip.offsetHeight - 12) + "px";

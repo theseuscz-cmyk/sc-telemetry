@@ -10,12 +10,13 @@ Typy záznamů v tabulce `balance.kind`:
     tx         běžná změna zůstatku (nákup, prodej…) – počítá se do bilance
     sync       první hodnota po připojení ke hře – jen srovná zůstatek, do bilance se nepočítá
     wipe       potvrzený wipe – do bilance se nepočítá
-    wipe?tx    podezření na wipe, čeká na potvrzení (z běžné změny)
+    wipe?tx    podezření na wipe z běžné změny (jen starší záznamy – od 0.13 se hlídá jen při připojení)
     wipe?sync  podezření na wipe, čeká na potvrzení (ze synchronizace)
 """
 import argparse
 import json
 import logging
+import re
 import sqlite3
 import sys
 import threading
@@ -32,7 +33,6 @@ from i18n import T  # noqa: E402
 from sc.game.telemetry.v1 import api_pb2, api_pb2_grpc, types_pb2  # noqa: E402
 
 HOUR = 3600
-MODES = ("default", "profit", "fun")  # styl hry: Default / Profit / For Fun
 WIPE_MAX = 25_000          # zůstatek po wipe ~ startovní kredit
 WIPE_MIN_DROP = 50_000     # a zároveň musel spadnout aspoň o tolik
 SESSION_MERGE_S = 15 * 60  # opětovné připojení do 15 min = stejné sezení (pád hry apod.)
@@ -121,7 +121,7 @@ class Store:
         return r[0] if r else "default"
 
     def set_mode(self, mode: str) -> bool:
-        if mode not in MODES:
+        if mode != "default" and not any(s["id"] == mode for s in load_styles()):
             return False
         with self.lock:
             if mode != self.mode():
@@ -217,8 +217,9 @@ class Store:
                 if prev is None:
                     kind, diff = "sync", 0
                 else:
-                    diff = value - prev
-                    kind = "wipe?tx" if self.looks_like_wipe(prev, value) else "tx"
+                    # během hraní se na wipe neptáme: wipe přijde s patchem, tedy mezi sezeními (begin_session).
+                    # Propad skoro na nulu uprostřed hraní je nákup (Taurus + Ursa ;)
+                    diff, kind = value - prev, "tx"
                 self._insert(ts, env, sid, value, diff, kind)
             self._touch(sid, ts, value)
             self.db.commit()
@@ -300,6 +301,31 @@ class Store:
                     WHERE s.env=? GROUP BY s.id ORDER BY s.start_ts DESC LIMIT 30""", (env,))
             ]
 
+            # podíl stylů hry v sezení (sekundy podle časové osy stylů; pauzy v menu se nerozlišují)
+            for s in sessions:
+                share = {}
+                for a, b, m in self.mode_spans(s["start"], now if s["live"] else s["end"]):
+                    share[m] = share.get(m, 0) + (b - a)
+                s["styles"] = sorted(([m, round(v)] for m, v in share.items() if v >= 1), key=lambda x: -x[1])
+
+            # rekordy: nejlepší aUEC/h ze všech sezení (aspoň hodina hraní, ať nevyhraje krátké sezení
+            # s jedním prodejem) a nejvyšší zůstatek od posledního wipe
+            best = None
+            for sid_, a, b, ps, net in q("""
+                    SELECT s.id, s.start_ts, s.end_ts, s.pause_s,
+                           COALESCE(SUM(CASE WHEN b.kind='tx' THEN b.diff END), 0)
+                    FROM sessions s LEFT JOIN balance b ON b.session_id = s.id
+                    WHERE s.env=? GROUP BY s.id""", (env,)):
+                play = max(0.0, (now if sid_ == live_sid else b) - a - (ps or 0))
+                if play >= HOUR:
+                    ph = net / (play / HOUR)
+                    if not best or ph > best["per_hour"]:
+                        best = {"per_hour": round(ph), "start": a, "play": play, "net": net}
+            wipe_ts = q("SELECT MAX(ts) FROM balance WHERE env=? AND kind='wipe'", (env,)).fetchone()[0] or 0
+            pk = q("SELECT value, ts FROM balance WHERE env=? AND ts >= ? AND value IS NOT NULL "
+                   "ORDER BY value DESC, ts LIMIT 1", (env, wipe_ts)).fetchone()
+            records = {"best_session": best, "peak": {"value": pk[0], "ts": pk[1]} if pk else None}
+
             recent = [list(r) for r in q(
                 "SELECT id, ts, value, diff, kind FROM balance WHERE env=? ORDER BY ts DESC, id DESC LIMIT 10",
                 (env,))]
@@ -310,7 +336,7 @@ class Store:
             "now": now, "env": env, "current": cur,
             "delta_1h": delta_1h, "delta_1h_window_s": window_s,
             "series": series, "online": online, "since": since, "hourly": hourly, "sessions": sessions,
-            "recent": recent, "pending_wipes": pending,
+            "recent": recent, "pending_wipes": pending, "records": records,
         }
 
 
@@ -496,6 +522,8 @@ def build_state(store: Store, collector: Collector, env: str | None, range_s: fl
     data["lang"] = i18n.get_lang()
     data["goal"] = load_goal()
     data["rentals"] = active_rentals(store, env)
+    data["refinery"] = store.ledger.refinery(env)
+    data["expeditions"] = store.ledger.expeditions()
     if data["goal"] and data["goal"]["rate"] == "hour":
         data["hour_rate"] = store.play_rate(env, 3600)
     data["sections_session"] = store.ledger.sections(env, sess["start"]) if sess else {}
@@ -509,6 +537,7 @@ def build_state(store: Store, collector: Collector, env: str | None, range_s: fl
     }
     data["unassigned"] = store.ledger.unassigned_count(env)
     data["mode"] = store.mode()
+    data["styles"] = load_styles()
     first = data["series"][0][0] if data["series"] else data["now"]
     data["mode_spans"] = store.mode_spans(data["since"] if range_s else first, data["now"])
     data.update(envs=envs, live_env=collector.env if collector.live else None,
@@ -571,6 +600,17 @@ def make_handler(store: Store, collector: Collector):
                 self.send(200, (ROOT / "web" / "i18n.js").read_bytes(), "text/javascript; charset=utf-8")
             elif path == "/tdd":
                 self.send(200, (ROOT / "web" / "tdd.html").read_bytes(), "text/html; charset=utf-8")
+            elif path == "/suroviny":
+                self.send(200, (ROOT / "web" / "resources.html").read_bytes(), "text/html; charset=utf-8")
+            elif path == "/api/resources":
+                self.send(200, json.dumps({**load_resources(), "lang": i18n.get_lang()}).encode(), "application/json")
+            elif path == "/blueprinty":
+                self.send(200, (ROOT / "web" / "blueprints.html").read_bytes(), "text/html; charset=utf-8")
+            elif path == "/api/blueprints":
+                from urllib.parse import parse_qs
+                env = parse_qs(query).get("env", [None])[0] or build_state(store, collector, None, HOUR)["env"]
+                self.send(200, json.dumps({"env": env, "items": store.ledger.blueprints(env), "notes": store.ledger.bp_notes(),
+                                           "lang": i18n.get_lang()}).encode(), "application/json")
             elif path == "/api/tdd":
                 from urllib.parse import parse_qs
                 p = {k: v[0] for k, v in parse_qs(query).items()}
@@ -580,7 +620,7 @@ def make_handler(store: Store, collector: Collector):
                 except ValueError:
                     since = 0
                 data = store.ledger.tdd(env, since)
-                data.update(env=env, envs=store.envs(), now=time.time(), lang=i18n.get_lang(),
+                data.update(env=env, envs=store.envs(), now=time.time(), lang=i18n.get_lang(), styles=load_styles(),
                             live_env=collector.env if collector.live else None)
                 self.send(200, json.dumps(data).encode(), "application/json")
             elif path == "/api/ledger":
@@ -616,6 +656,22 @@ def make_handler(store: Store, collector: Collector):
                     ok = False
                 self.send(200 if ok else 400, json.dumps({"ok": ok}).encode(), "application/json")
                 return
+            if self.path == "/api/resources":
+                try:
+                    ok = change_resources(json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)))))
+                except Exception:  # noqa: BLE001
+                    ok = False
+                self.send(200 if ok else 400, json.dumps({"ok": ok}).encode(), "application/json")
+                return
+            if self.path == "/api/blueprints":  # {key, text}: poznámka k blueprintu (prázdný text = smazat)
+                try:
+                    body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    store.ledger.set_bp_note(str(body["key"]), str(body.get("text") or ""))
+                    ok = True
+                except Exception:  # noqa: BLE001
+                    ok = False
+                self.send(200 if ok else 400, json.dumps({"ok": ok}).encode(), "application/json")
+                return
             if self.path == "/api/lang":
                 try:
                     body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
@@ -632,6 +688,14 @@ def make_handler(store: Store, collector: Collector):
                     ok = False
                 self.send(200 if ok else 400, json.dumps({"ok": ok}).encode(), "application/json")
                 return
+            if self.path == "/api/styles":
+                try:
+                    body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    ok = change_styles(body, store)
+                except Exception:  # noqa: BLE001
+                    ok = False
+                self.send(200 if ok else 400, json.dumps({"ok": ok, "styles": load_styles()}).encode(), "application/json")
+                return
             if self.path == "/api/writeoff":
                 try:
                     body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
@@ -640,6 +704,49 @@ def make_handler(store: Store, collector: Collector):
                     else:
                         store.ledger.writeoff(str(body["env"]), str(body["guid"]), body.get("note"),
                                              float(body["qty"]) if body.get("qty") is not None else None)
+                    ok = True
+                except Exception:  # noqa: BLE001
+                    ok = False
+                self.send(200 if ok else 400, json.dumps({"ok": ok}).encode(), "application/json")
+                return
+            if self.path == "/api/refinery":
+                try:
+                    body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    act = body.get("action")
+                    if act == "add":
+                        bid = body.get("balance_id")
+                        store.ledger.refinery_add(str(body["env"]), float(body["seconds"]), str(body.get("note") or ""),
+                                                  int(bid) if bid is not None else None)
+                    elif act == "skip":
+                        store.ledger.refinery_skip(str(body["env"]), int(body["balance_id"]))
+                    elif act == "hide":
+                        store.ledger.refinery_hide(int(body["id"]))
+                    else:
+                        raise ValueError(act)
+                    ok = True
+                except Exception:  # noqa: BLE001
+                    ok = False
+                self.send(200 if ok else 400, json.dumps({"ok": ok}).encode(), "application/json")
+                return
+            if self.path == "/api/expedition":
+                try:
+                    body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    act = body.get("action")
+                    if act == "start":
+                        store.ledger.expedition_start(str(body.get("name") or ""), str(body.get("phase") or ""),
+                                                      body.get("trigger") or None)
+                    elif act == "go":  # čekající expedice -> začít hned
+                        if not store.ledger.expedition_trigger(None, time.time()):
+                            raise ValueError("nothing waiting")
+                    elif act == "phase":
+                        store.ledger.expedition_phase(str(body.get("label") or ""))
+                    elif act == "stop":
+                        scu = body.get("scu")
+                        store.ledger.expedition_stop(float(scu) if scu not in (None, "") else None)
+                    elif act == "hide":
+                        store.ledger.expedition_hide(int(body["id"]))
+                    else:
+                        raise ValueError(act)
                     ok = True
                 except Exception:  # noqa: BLE001
                     ok = False
@@ -709,6 +816,119 @@ def save_goal(g: dict | None) -> bool:
                                      "rate": rate if rate in GOAL_RATES else "session"},
                                     ensure_ascii=False), encoding="utf-8")
     return True
+
+
+# ---------------------------------------------------------------- vlastní styly hry (Default je pevný)
+STYLES_FILE = DATA / "styly.json"
+STYLES_MAX = 8
+STYLES_PRESET = [{"id": "profit", "name": "Profit", "color": "#0aac23"},
+                 {"id": "fun", "name": "For Fun", "color": "#257de0"}]
+_styles_lock = threading.Lock()
+
+
+def load_styles() -> list:
+    """[{"id", "name", "color"}, …] – bez Default. Dokud si hráč nic nezmění, platí Profit a For Fun."""
+    try:
+        doc = json.loads(STYLES_FILE.read_text(encoding="utf-8"))
+        return [s for s in doc if isinstance(s, dict) and s.get("id") and s.get("name")
+                and re.fullmatch(r"#[0-9a-f]{6}", str(s.get("color", "")))]
+    except (OSError, ValueError, TypeError):
+        return [dict(s) for s in STYLES_PRESET]
+
+
+def change_styles(body: dict, store=None) -> bool:
+    """{"add": {name, color}} | {"edit": {id, name, color}} | {"delete": id}"""
+    with _styles_lock:
+        styles = load_styles()
+        if "add" in body or "edit" in body:
+            src = body.get("add") or body.get("edit")
+            name, color = _clean(src.get("name"), 20), str(src.get("color", "")).lower()
+            if not name or not re.fullmatch(r"#[0-9a-f]{6}", color) or name.lower() == "default":
+                return False
+            if any(s["name"].lower() == name.lower() and s["id"] != src.get("id") for s in styles):
+                return False  # dva styly se stejným jménem by se pletly
+            if "add" in body:
+                if len(styles) >= STYLES_MAX:
+                    return False
+                styles.append({"id": f"s{int(time.time() * 1000):x}", "name": name, "color": color})
+            else:
+                hit = next((s for s in styles if s["id"] == src.get("id")), None)
+                if not hit:
+                    return False
+                hit.update(name=name, color=color)
+        elif "delete" in body:
+            sid = str(body["delete"])
+            if not any(s["id"] == sid for s in styles):
+                return False
+            styles = [s for s in styles if s["id"] != sid]
+            if store and store.mode() == sid:
+                store.set_mode("default")  # smazaný styl už nejde dál „hrát“; historie zůstane (zešedne)
+        else:
+            return False
+        tmp = STYLES_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(styles, ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.replace(STYLES_FILE)
+        return True
+
+
+# ---------------------------------------------------------------- suroviny (kde co těžit – ruční poznámky hráče)
+RES_FILE = DATA / "suroviny.json"
+_res_lock = threading.Lock()
+
+
+def _clean(s, n) -> str:
+    return " ".join(str(s or "").split())[:n]
+
+
+def load_resources() -> dict:
+    """{"items": [{"id": 1, "res": "Aslarite", "loc": "Arc-L5", "note": "", "ts": 1764700000}, …],
+        "setups": {"aslarite": "Helix, …"}}  – doporučený setup patří k surovině (klíč malými písmeny), ne k lokaci"""
+    try:
+        doc = json.loads(RES_FILE.read_text(encoding="utf-8"))
+        items = [i for i in doc.get("items", []) if isinstance(i, dict) and i.get("res") and i.get("loc")]
+        setups = {str(k): str(v) for k, v in (doc.get("setups") or {}).items() if v}
+        return {"items": items, "setups": setups}
+    except (OSError, ValueError, AttributeError):
+        return {"items": [], "setups": {}}
+
+
+def change_resources(body: dict) -> bool:
+    """{"add": {res, loc, note}} | {"edit": {id, res, loc, note}} | {"delete": id} | {"setup": {res, text}}"""
+    with _res_lock:
+        doc = load_resources()
+        items = doc["items"]
+        if "add" in body or "edit" in body:
+            src = body.get("add") or body.get("edit")
+            res, loc, note = _clean(src.get("res"), 60), _clean(src.get("loc"), 80), _clean(src.get("note"), 120)
+            if not res or not loc:
+                return False
+            if "add" in body:
+                if any(i["res"].lower() == res.lower() and i["loc"].lower() == loc.lower() for i in items):
+                    return True  # už tam je
+                items.append({"id": max((i.get("id", 0) for i in items), default=0) + 1,
+                              "res": res, "loc": loc, "note": note, "ts": int(time.time())})
+            else:
+                hit = next((i for i in items if i.get("id") == int(src["id"])), None)
+                if not hit:
+                    return False
+                hit.update(res=res, loc=loc, note=note)
+        elif "delete" in body:
+            doc["items"] = [i for i in items if i.get("id") != int(body["delete"])]
+        elif "setup" in body:
+            res, text = _clean(body["setup"].get("res"), 60).lower(), _clean(body["setup"].get("text"), 200)
+            if not res:
+                return False
+            if text:
+                doc["setups"][res] = text
+            else:
+                doc["setups"].pop(res, None)
+        else:
+            return False
+        RES_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = RES_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.replace(RES_FILE)
+        return True
 
 
 def app_version() -> str:

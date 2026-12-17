@@ -35,6 +35,23 @@ HAND = re.compile(r"Attachment\[[^,\]]+, ((?:Food|Drink)_[^,\]]+),")
 CORPSE = "CSCActorCorpseUtils::PopulateItemPortForItemRecoveryEntitlement"  # vlastní smrt (telemetrie DEAD nechodí)
 REFUEL_DONE = re.compile(r"^(?:ÚKOL SPLNĚN|OBJECTIVE COMPLETED?):\s*Refuel\s+(.+)$", re.I)  # EN tvar neověřen
 GAMERULES = re.compile(r'Context Establisher Done> establisher="Network".*?gamerules="([^"]+)"')  # menu vs. vesmír
+# start expedice „po události“: povolení ATC (hlášku hra dává při přistání i při odletu, ve dvojici; CZ i EN, [n] je jen pořadí)
+# Zóna příměří se nehodí – opouští se už výstupem z výtahu do hangáru.
+EXP_TRIGGER = (("hangar", re.compile(r"^(POŽADAVEK NA HANGÁR DOKONČEN|Hangar Request Completed)", re.I)),)
+# získaný blueprint – HUD hláška je anglicky i v české hře (ověřeno 4/2026–12/2026)
+# (název může obsahovat uvozovky: Arclight "Midnight" Pistol -> NOTIF nestačí, konec je až `: " [n]`)
+BLUEPRINT = re.compile(r'Added notification "Received Blueprint:\s*(.+?)\s*:?\s*" \[\d+\]', re.I)
+
+
+def blueprint(raw: str):
+    """(název, ts) z řádku s HUD hláškou o blueprintu, jinak None."""
+    if "Received Blueprint" not in raw:
+        return None
+    m = BLUEPRINT.search(raw)
+    ts = parse_ts(raw) if m else None
+    if ts is None:
+        return None
+    return " ".join(m.group(1).replace("\xa0", " ").split()), ts
 CLAIM = re.compile(r"New Insurance Claim Request - entitlementURN: (\S+?),")
 
 
@@ -294,6 +311,30 @@ class LogWatcher(threading.Thread):
             self.store.add_events(env, evs)
             logging.info("pronájmy ze starších logů: %d", len(evs))
 
+    def _backfill_blueprints(self, env_dir: Path, env):
+        """Blueprinty ze všech starších logů; každý soubor v logbackups se čte jen jednou (už se nemění)."""
+        if not hasattr(self.store, "add_blueprints"):
+            return
+        done, found, files = self.store.scanned_logs(env), [], []
+        for p in (env_dir / "logbackups").glob("*.log"):
+            if p.name in done:
+                continue
+            try:
+                with open(p, "rb") as fh:
+                    for line in fh:
+                        if b"Received Blueprint" in line:
+                            bp = blueprint(line.decode("utf-8", errors="replace"))
+                            if bp:
+                                found.append(bp)
+                files.append(p.name)
+            except OSError:
+                pass
+        if found:
+            self.store.add_blueprints(env, found)
+        if files:
+            self.store.mark_scanned(env, files)
+            logging.info("blueprinty ze starších logů: %d (%d souborů)", len(found), len(files))
+
     def poll(self):
         path, env = self._log_target()
         if path is None or not path.exists():
@@ -303,13 +344,14 @@ class LogWatcher(threading.Thread):
         if path != self.path or file_id != self.file_id or st.st_size < self.pos:
             if env != self.env:
                 self._backfill_rentals(path.parent, env)
+            self._backfill_blueprints(path.parent, env)  # i po restartu hry: předchozí Game.log je teď v logbackups
             self.path, self.env, self.file_id, self.pos = path, env, file_id, 0
             self.reset_stats()
             if self.collector is not None:
                 self.collector.in_menu = True  # nový běh hry začíná v menu; čtení logu od začátku stav upřesní
         if st.st_size == self.pos:
             return
-        events = []
+        events, bps = [], []
         with open(path, "rb") as fh:
             fh.seek(self.pos)
             chunk = fh.read()
@@ -321,12 +363,24 @@ class LogWatcher(threading.Thread):
             m = GAMERULES.search(raw)
             if m and self.collector is not None:
                 self.collector.in_menu = m.group(1) != "SC_Default"  # SC_Frontend = hlavní menu, EA_* = Arena Commander
+            if "SHUDEvent_OnNotification" in raw and hasattr(self.store, "expedition_trigger"):  # store = Ledger
+                n = NOTIF.search(raw)
+                for kind, rx in EXP_TRIGGER:
+                    if n and rx.match(n.group(1)):
+                        ts = parse_ts(raw)
+                        if ts is not None:
+                            self.store.expedition_trigger(kind, ts)
+                bp = blueprint(raw)
+                if bp:
+                    bps.append(bp)
             ev = parse_line(raw)
             self.account(raw, ev)
             if ev and dedupe_deaths(ev, self._last_death):
                 events.append(ev)
         if events:
             self.store.add_events(self.env, events)
+        if bps:
+            self.store.add_blueprints(self.env, bps)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-i18n="bp.pageTitle">Blueprinty – SC Telemetry</title>
+<script src="/i18n.js"></script>
+<script>/* motiv: uložená volba, jinak tmavý (stránka běží vedle hry) */
+document.documentElement.dataset.theme = localStorage.getItem("theme") || "dark";
+function toggleTheme() { const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = t; localStorage.setItem("theme", t); }
+</script>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f9; --surface: #ffffff;
+    --ink: #191919; --ink-2: #666666;
+    --grid: #e7e7e7; --axis: #c2c2c2;
+    --ring: rgba(11,11,11,0.10);
+    --accent: #257de0; --good: #1f8a4c;
+    --sel: rgba(37,125,224,0.08);
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface: #191919;
+    --ink: #efefef; --ink-2: #9c9c9c;
+    --grid: #303030; --axis: #474747;
+    --ring: rgba(255,255,255,0.10);
+    --accent: #338ced; --good: #3fb36f;
+    --sel: rgba(51,140,237,0.16);
+  }
+  * { box-sizing: border-box; }
+  button.theme, button.lang { font: inherit; font-size: 14px; line-height: 1; cursor: pointer; border: 1px solid var(--axis);
+                 border-radius: 8px; padding: 4px 8px; background: var(--surface); color: var(--ink); }
+  button.theme:hover, button.lang:hover { background: var(--grid); }
+  :root[data-theme="dark"] button.theme::before { content: "☀"; }
+  :root:not([data-theme="dark"]) button.theme::before { content: "☾"; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 14px 20px 20px; }
+  header { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  h1 { font-size: 20px; margin: 0; font-weight: 600; }
+  h1 .n { font-size: 13px; font-weight: 400; color: var(--ink-2); margin-left: 8px; }
+  a.back { color: var(--ink-2); text-decoration: none; font-size: 13px; border: 1px solid var(--axis); border-radius: 8px; padding: 3px 10px; }
+  a.back:hover { background: var(--grid); }
+  .hint { color: var(--ink-2); font-size: 12px; }
+  .card { background: var(--surface); border: 1px solid var(--ring); border-radius: 12px; padding: 12px 16px; margin-top: 12px; }
+  .card h2 { font-size: 15px; margin: 0 0 8px; font-weight: 600; }
+  .card h2 .n { font-weight: 400; color: var(--ink-2); font-size: 12px; margin-left: 6px; }
+  details.card > summary { list-style: none; cursor: pointer; user-select: none; }
+  details.card > summary::-webkit-details-marker { display: none; }
+  details.card > summary h2 { margin: 0; display: inline; }
+  details.card > summary::before { content: "▸"; color: var(--ink-2); display: inline-block; width: 16px; transition: transform .15s; }
+  details.card[open] > summary::before { transform: rotate(90deg); }
+  details.card[open] > summary { margin-bottom: 8px; }
+  details.card > summary:hover h2 { color: var(--accent); }
+  .grid { align-items: start; }
+  input.search { font: inherit; font-size: 14px; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--axis);
+                 background: var(--page); color: var(--ink); width: 260px; }
+  input.search:focus { outline: none; border-color: var(--accent); }
+  .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-weight: 600; font-size: 12px; color: var(--ink-2); padding: 4px 8px; border-bottom: 1px solid var(--axis); }
+  td { padding: 5px 8px; border-bottom: 1px solid var(--grid); }
+  table.armor th.p, table.armor td.p { text-align: center; width: 80px; }
+  table.armor td.set { font-weight: 600; }
+  table.armor td.var { color: var(--ink-2); }
+  table.armor tr.first td { border-top: 1px solid var(--axis); }
+  td.p .ok { color: var(--good); font-weight: 600; cursor: default; }
+  td.p .no { color: var(--axis); }
+  td.cnt { color: var(--ink-2); font-size: 12px; text-align: right; width: 50px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }
+  .grid .card { margin-top: 0; }
+  td.d { color: var(--ink-2); font-size: 12px; text-align: right; white-space: nowrap; width: 90px; }
+  .recent { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { border: 1px solid var(--axis); border-radius: 8px; padding: 2px 10px; background: var(--page); font-size: 13px; }
+  .chip .d { color: var(--ink-2); font-size: 12px; margin-left: 6px; }
+  .note { display: inline-block; cursor: pointer; border: 1px dashed transparent; border-radius: 6px; padding: 0 6px;
+          font-size: 12px; color: var(--ink-2); }
+  .note-line .note, td.nt .note { margin-left: -6px; }
+  .note:hover { border-color: var(--axis); background: var(--page); color: var(--ink); }
+  .note.none { opacity: .55; }
+  tr:not(:hover) .note.none { visibility: hidden; }
+  td .note-line { display: block; margin-top: 1px; }
+  input.noteIn { font: inherit; font-size: 12px; padding: 2px 6px; border-radius: 6px; border: 1px solid var(--accent);
+                 background: var(--page); color: var(--ink); width: 100%; min-width: 160px; }
+  input.noteIn:focus { outline: none; }
+  table.armor td.nt { width: 30%; }
+  td.nm { position: relative; padding-right: 26px; }
+  td.nm > .note.none { position: absolute; right: 0; top: 5px; }
+  mark { background: var(--sel); color: inherit; border-radius: 3px; }
+  .empty { color: var(--ink-2); padding: 24px 0; text-align: center; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <a class="back" href="/" data-i18n="tdd.back">← Bilance</a>
+    <h1><span data-i18n="bp.h1">Blueprinty</span><span class="n" id="count"></span></h1>
+    <button class="theme" onclick="toggleTheme()" title="Přepnout světlý / tmavý režim" data-i18n-title="theme.title"></button>
+    <button class="lang" onclick="toggleLang()" title="Switch to English" data-i18n="lang.btn" data-i18n-title="lang.btnTitle">EN</button>
+    <span class="hint" data-i18n="bp.hint">Z logu hry (hláška „Received Blueprint“), včetně starších logů. Nové se přidají samy.</span>
+  </header>
+
+  <section class="card">
+    <div class="toolbar">
+      <h2 data-i18n="bp.recent" style="margin:0">Naposledy získané</h2>
+      <input class="search" id="q" type="search" data-i18n-placeholder="bp.search" placeholder="Hledat blueprint…">
+    </div>
+    <div class="recent" id="recent" style="margin-top:8px"></div>
+  </section>
+  <div id="body"></div>
+</main>
+
+<script>
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const PIECES = ["Helmet", "Core", "Arms", "Legs"];
+const ARMOR = /^(.+?) (Helmet|Core|Arms|Legs)(?: (.+))?$/;
+const CATS = [  // pořadí = priorita; zbroj se řeší zvlášť (mřížka)
+  ["ammo", /baterie|battery|zásobník|magazine|\(\d+ (ran|rounds|cap)\)/i],
+  ["weapon", /pistol|rifle|\bLMG\b|\bSMG\b|shotgun|sniper|launcher|\bcannon\b/i],
+  ["clothing", /jacket|trousers|shirt|waistcoat|shoes|boots|pants|gloves|\bhat\b|hoodie|coat/i],
+];
+let items = [], notes = {}, last = "", editing = null;
+const rowKey = m => m[1] + (m[3] ? " " + m[3] : "");  // poznámka u zbroje patří řádku mřížky (sada + varianta)
+function noteHtml(key, q, compact) {  // compact: prázdná poznámka jen jako ✎ (seznamy – nezalamovat názvy)
+  if (editing === key) return `<input class="noteIn" data-key="${esc(key)}" value="${esc(notes[key] || "")}" placeholder="${esc(t("bp.notePh"))}">`;
+  const txt = notes[key] || "";
+  return `<span class="note${txt ? "" : " none"}" data-key="${esc(key)}" title="${esc(txt ? t("bp.noteTitle") : "+ " + t("bp.noteAdd"))}">`
+    + `${txt ? hl(txt, q) : compact ? "✎" : "+ " + esc(t("bp.noteAdd"))}</span>`;
+}
+const opened = new Set(JSON.parse(localStorage.getItem("bpOpen") || "[]"));  // rozbalené sekce (pamatuje se)
+// při hledání se rozbalí všechny sekce se shodou, jinak podle uložené volby
+const sec = (k, q, title, n, inner) => `<details class="card" data-k="${k}"${q || opened.has(k) ? " open" : ""}>`
+  + `<summary><h2>${title}<span class="n">${n}</span></h2></summary>${inner}</details>`;
+
+function onLangChange() { draw(); }
+const day = ts => new Date(ts * 1000).toLocaleDateString(locale(), {day: "numeric", month: "numeric", year: "2-digit"});
+function hl(s, q) {
+  if (!q) return esc(s);
+  const i = s.toLowerCase().indexOf(q);
+  return i < 0 ? esc(s) : esc(s.slice(0, i)) + "<mark>" + esc(s.slice(i, i + q.length)) + "</mark>" + esc(s.slice(i + q.length));
+}
+
+async function load() {
+  if (editing !== null) return;
+  const d = await (await fetch("/api/blueprints")).json();
+  syncLang(d.lang);
+  const key = JSON.stringify([d.items, d.notes]);
+  if (key !== last && editing === null) { last = key; items = d.items; notes = d.notes || {}; draw(); }
+}
+
+function draw() {
+  const q = document.getElementById("q").value.trim().toLowerCase();
+  document.getElementById("count").textContent = t("bp.count", {n: items.length});
+  const has = k => (notes[k] || "").toLowerCase().includes(q);
+  const shown = q ? items.filter(i => { const m = i.name.match(ARMOR);
+    return i.name.toLowerCase().includes(q) || has(i.name) || (m && has(rowKey(m))); }) : items;
+  document.getElementById("recent").innerHTML = items.slice(0, 6).map(i =>
+    `<span class="chip">${esc(i.name)}<span class="d">${day(i.ts)}</span></span>`).join("");
+  const body = document.getElementById("body");
+  if (!shown.length) { body.innerHTML = `<section class="card"><div class="empty">${t(items.length ? "bp.noMatch" : "bp.empty")}</div></section>`; return; }
+
+  // zbroj: sada × varianta -> díly
+  const sets = {}, rest = {ammo: [], weapon: [], clothing: [], other: []};
+  for (const i of shown) {
+    const m = i.name.match(ARMOR);
+    if (m) {
+      const k = m[1] + "\u0000" + (m[3] || "");
+      (sets[k] ||= {set: m[1], variant: m[3] || "", key: rowKey(m), p: {}}).p[m[2]] = i;
+    } else rest[(CATS.find(([, rx]) => rx.test(i.name)) || ["other"])[0]].push(i);
+  }
+  const rows = Object.values(sets).sort((a, b) => a.set.localeCompare(b.set) || (!!a.variant - !!b.variant) || a.variant.localeCompare(b.variant));
+  let html = "";
+  if (rows.length) {
+    html += sec("armor", q, t("bp.armor"), rows.reduce((s, r) => s + Object.keys(r.p).length, 0),
+        `<table class="armor"><thead><tr><th>${t("bp.set")}</th><th></th>${PIECES.map(p => `<th class="p">${t("bp.piece." + p)}</th>`).join("")}<th></th><th>${t("bp.note")}</th></tr></thead><tbody>`
+      + rows.map((r, n) => `<tr${n && rows[n - 1].set !== r.set ? ' class="first"' : ""}>`
+        + `<td class="set">${n && rows[n - 1].set === r.set ? "" : hl(r.set, q)}</td>`
+        + `<td class="var">${r.variant ? hl(r.variant, q) : esc(t("bp.base"))}</td>`
+        + PIECES.map(p => `<td class="p">${r.p[p] ? `<span class="ok" title="${esc(r.p[p].name)} · ${day(r.p[p].ts)}">✓</span>` : '<span class="no">·</span>'}</td>`).join("")
+        + `<td class="cnt">${Object.keys(r.p).length}/4</td><td class="nt">${noteHtml(r.key, q)}</td></tr>`).join("")
+      + `</tbody></table>`);
+  }
+  const lists = ["weapon", "ammo", "clothing", "other"].filter(k => rest[k].length);
+  if (lists.length) {
+    html += `<div class="grid" style="margin-top:12px">` + lists.map(k => sec(k, q, t("bp.cat." + k), rest[k].length,
+        `<table><tbody>${rest[k].sort((a, b) => a.name.localeCompare(b.name)).map(i =>
+          `<tr><td class="nm">${hl(i.name, q)}${notes[i.name] || editing === i.name
+            ? `<span class="note-line">${noteHtml(i.name, q)}</span>` : " " + noteHtml(i.name, q, true)}</td><td class="d">${day(i.ts)}</td></tr>`).join("")}</tbody></table>`)).join("") + `</div>`;
+  }
+  body.innerHTML = html;
+  body.querySelectorAll(".note").forEach(s => s.onclick = () => {
+    editing = s.dataset.key; draw();
+    const i = body.querySelector("input.noteIn"); if (i) { i.focus(); i.select(); }
+  });
+  const nIn = body.querySelector("input.noteIn");
+  if (nIn) {
+    const done = async save => {
+      if (editing === null) return;
+      const key = editing; editing = null;
+      if (save && nIn.value.trim() !== (notes[key] || "")) {
+        const r = await fetch("/api/blueprints", {method: "POST", headers: {"Content-Type": "application/json"},
+                                                  body: JSON.stringify({key, text: nIn.value})});
+        if (r.ok) { if (nIn.value.trim()) notes[key] = nIn.value.trim(); else delete notes[key]; }
+      }
+      draw();
+    };
+    nIn.onkeydown = e => { if (e.key === "Enter") done(true); if (e.key === "Escape") done(false); };
+    nIn.onblur = () => done(true);
+  }
+  body.querySelectorAll("details").forEach(d => d.ontoggle = () => {
+    if (q) return;  // rozbalení kvůli hledání se neukládá
+    d.open ? opened.add(d.dataset.k) : opened.delete(d.dataset.k);
+    localStorage.setItem("bpOpen", JSON.stringify([...opened]));
+  });
+}
+
+document.getElementById("q").oninput = draw;
+load();
+setInterval(load, 15000);  // nové blueprinty z logu + změna jazyka z tray menu
+</script>
+</body>
+</html>

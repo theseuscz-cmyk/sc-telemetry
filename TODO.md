@@ -1,5 +1,26 @@
 # ToDo
 
+## Další verze
+- [ ] Další úpravy rozvržení podle Karlova návrhu (tři čísla nahoru? záložky?).
+- [ ] Zakázka rafinace bez otevření obchodu rafinérie se v logu neliší od terminálu ASOP (oba jen
+      `OnRequestFetchVehicles`) -> 14. 12. se zařadila jako ASOP. Při příští rafinaci najít rozlišující řádek.
+
+## 0.13.0 (vydáno 17. 12. 2026)
+- [x] Karta Rafinérie: odpočet zakázek rafinace. Hra dobu zakázky nezapisuje -> zaplacená zakázka se nabídne
+      („zadat dobu“, opsat z terminálu), odpočty v tabulce `refinery_jobs`, upozornění prohlížeče po dokončení.
+- [x] Karta Expedice: stopky s pojmenovanými fázemi (Start / Další fáze / Konec + SCU -> SCU/h), historie
+  posledních 6 expedic. Zaplacené zakázky rafinace se do tabulky fází vkládají samy jako značky (z ledgeru).
+  Start: hned / po povolení k odletu (HUD „Hangar Request Completed“, CZ+EN, logwatch.EXP_TRIGGER). Zóna příměří
+  zamítnuta – opouští se už výstupem z výtahu do hangáru.
+- [x] Přehlednost: „Podle sekcí“ je 4. pohled u hlavního grafu (+ řádek Celkem); Cíl/Pronájmy/Rafinérie/Expedice
+  se sbalí do tlačítek, když nic neběží (rozbalení se pamatuje v localStorage `foldOpen`).
+- [x] TDD: stránkování Suroviny (10), Trasy (5), Nevyprodaný náklad (5).
+- [x] Stránka Blueprinty (`/blueprinty`): HUD „Received Blueprint: …“ (anglicky i v CZ hře), za běhu z Game.log,
+      starší jednou z logbackups (tabulka `scanned_logs`, první průchod ~4 s). Zbroj jako mřížka sada × díl,
+      zbytek podle kategorií (odhad podle názvu). 16. 12. 2026: 54 blueprintů od 4/2026.
+      Sekce sbalitelné (localStorage `bpOpen`), editovatelné poznámky (tabulka `bp_notes`; u zbroje na řádek sada+varianta).
+      Recepty (suroviny na výrobu) v logu nejsou – případně z Game2.dcb; Karel zatím nechce.
+
 ## Čeká na PTU 5.0 (až bude hratelné)
 - [ ] **Telemetrie na PTU nenaběhla** (2026-11-26): `PTU\user.cfg` má `server.game.telemetry.enabled = 1`, log ukazuje
       `[User CFG] server.game.telemetry.enabled=true` i `GRPC_CLIENT_SERVER_ENABLED=true`, ale `No Star Engine services started`
@@ -28,6 +49,12 @@
 - [ ] Ceník lodí / součástek pro cíle: Game.log nabídku obchodu nezapisuje (ověřeno v Astro Armada 28. 11. 2026,
       jen „OnGainedAuthority“), ceny jen u nákupu / pronájmu. Externí služby (UEX) zatím ne – podívat se, co přinese 5.0.
 - [ ] Případně: sledovaný kontrakt z telemetrie (přesnější než párování z logu), stav hry (menu/načítání/ve hře).
+- [ ] **Kalkulačka těžby (Prospector)** – hlavy + moduly + vhodné horniny, data z `Data.p4k` (`Game2.dcb`, parser
+      ověřen sondou 13. 12. 2026). Stavět až po vydání 5.0 LIVE (těžba se může přebalancovat). Ukazovat i rozsah
+      výkonu hlavy (min. throttle: Helix S1 20 % = 780, Hofstede / Arbor 5 %).
+- [ ] **Výnos expedice (aUEC/h)**: prodej rafinované rudy přichází hodiny po expedici a přímá vazba v logu není
+      (jen nepřímá: surovina + čas po dokončení zakázky). Podívat se, jestli 5.0 nepřinese něco pro párování;
+      jinak ruční přiřazení prodeje k expedici. Měřítkem pak aUEC/h po odečtení poplatků a claimů, ne SCU/h.
 - Pozn.: telemetrie 5.0 posílá i jméno hráče – neukládat.
 
 ## Sdílení s ostatními (2026-11-28: zájem z Discordu → instalátor + GitHub)
