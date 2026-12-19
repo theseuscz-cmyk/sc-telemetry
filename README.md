@@ -62,10 +62,13 @@ The app has a dark and a light theme – the pictures follow your GitHub theme.
    **More info → Run anyway**. No admin rights needed.
 2. Tick start with Windows if you like.
 3. *(Game 4.x only: keep the GRPC_CLIENT_SERVER_ENABLED variable checked and fully restart the RSI Launcher.)*
-4. **Game version 5.0 and later:** in the game turn on **Options → Comms, FOIP, VR & Head Tracking → Game
-   Telemetry** (and make a passphrase there if needed – **New Game Telemetry Passphrase**). The app reads the
-   passphrase from the game profile by itself; if it can't, a yellow bar shows where to paste it from **Game
-   Telemetry Passphrase**. The passphrase stays on your PC and is not your RSI account password.
+4. **Game version 5.0 and later:** in the game open **Options → Comms, FOIP, VR & Head Tracking**, scroll all the
+   way down and switch **Game Telemetry** to **Yes** (leave **Local Services Access** on *Local Only* and **Game
+   Telemetry Actions** on *No*; **Game Telemetry Debug Info** on *Yes* adds ping and server FPS to bug reports).
+   Then click the button next to **Game Telemetry Passphrase** – the game generates a passphrase (a new one any
+   time via **Regenerate**). The app reads it from the game profile by itself; if it can't, a yellow bar shows
+   where to paste it. The passphrase stays on your PC and is not your RSI account password – keep it out of
+   screenshots and streams.
 5. Start the game. The tray icon turns green; click it to open the charts.
 
 > ℹ️ The app uses the game's **official Telemetry API** (since 5.0, [CIG docs](https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/telemetry/)).

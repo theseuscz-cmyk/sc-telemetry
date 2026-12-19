@@ -17,10 +17,12 @@
    **Další informace → Přesto spustit**. Práva správce nejsou potřeba.
 2. Podle chuti zaškrtni spouštění s Windows.
 3. *(Jen hra 4.x: nech zaškrtnutou proměnnou GRPC_CLIENT_SERVER_ENABLED a úplně restartuj RSI Launcher.)*
-4. **Od verze hry 5.0:** ve hře zapni **Options → Comms, FOIP, VR & Head Tracking → Game Telemetry**
-   (a případně si tam nech vytvořit heslo – **New Game Telemetry Passphrase**). Heslo si aplikace načte sama
-   z profilu hry; kdyby ne, ukáže žlutý pruh, kam ho z řádku **Game Telemetry Passphrase** zkopírovat.
-   Heslo zůstává jen v tvém počítači a není to heslo k účtu RSI.
+4. **Od verze hry 5.0:** ve hře otevři **Menu možností (Options) → Comms, FOIP, VR & Head Tracking**, sjeď úplně
+   dolů a přepni **Game Telemetry** na **Ano** (**Local Services Access** nech na *Local Only*, **Game Telemetry
+   Actions** na *Ne*; **Game Telemetry Debug Info** na *Ano* přidá do reportů chyb ping a FPS serveru). Pak klikni
+   na tlačítko u **Game Telemetry Passphrase** – hra vygeneruje heslo (nové kdykoli přes **Regenerate**).
+   Aplikace si heslo načte sama z profilu hry; kdyby ne, ukáže žlutý pruh, kam ho zkopírovat. Heslo zůstává jen
+   v tvém počítači, není to heslo k účtu RSI – neukazuj ho na screenech a streamu.
 5. Spusť hru. Ikona v liště zezelená. Graf otevřeš klikem na ikonu; máš-li druhý monitor, otevře se na něm
    sám při startu hry (s jedním monitorem ne, aby nevyskočil přes hru).
 
