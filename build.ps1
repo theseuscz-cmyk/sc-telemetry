@@ -14,6 +14,7 @@ if ($LASTEXITCODE) { throw "ikona" }
     --name "SC Telemetry" --icon "$root\build\icon.ico" `
     --paths "$root\gen" `
     --add-data "$root\web;web" --add-data "$root\assets;assets" --add-data "$root\VERSION;." `
+    --add-data "$root\proto\LICENSE-RSI.txt;licenses" --add-data "$root\proto\NOTICE-RSI.txt;licenses" `
     --distpath dist --workpath build\pyinstaller --specpath build `
     tray.py
 if ($LASTEXITCODE) { throw "PyInstaller" }

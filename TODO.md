@@ -1,9 +1,67 @@
 # ToDo
 
 ## Další verze
+- [ ] **Issue Reporter** (nápad 18. 12. 2026, z Karlova návrhu s GPT; na 5.0 nečeká): podklady pro Issue Council
+      bez přerušení hraní. Aplikace jen připraví, hráč vyplní a odešle sám (žádná AI, nic se neodesílá).
+      - Zachycení: globální zkratka (RegisterHotKey vedle tray ikony, nastavitelná, ne kolize s bindy SC – hra ji
+        pak nedostane) + položka v menu ikony; krátké pípnutí. Uloží čas a prostředí (LIVE/PTU) do DB.
+      - Výřez Game.log uložit hned po zachycení (výchozí −5 min / +30 s), ne až při otevření (logy se ztrácí).
+        Dvě vrstvy: shrnutí (notifikace kontraktů, chyby, SystemQuit + kód příčiny, build, větev, shard)
+        a surový výřez. Jméno hráče / GEID / ID maskovat vždy automaticky.
+      - Snímky: screenshot monitoru se hrou při stisku (Pillow ImageGrab, JPG; ověřit, že není černý ve
+        fullscreenu) + snímky hry z `LIVE\screenshots` v časovém okně (čas je v názvu souboru). Náhled se
+        zaškrtávátkem „přiložit“, výchozí nezaškrtnuto (obrázek zamaskovat nejde – jména v mobiGlasu / chatu).
+      - Stránka: seznam rozpracovaných reportů (přežijí restart), formulář podle skutečných polí IC s počítadly
+        (Title 60, Step 150 × max 10, What happened 520, Expected 320, Workaround 320), kopírování polí,
+        export složky (txt + obrázky) do Dokumentů, odkaz na Issue Council. Lze i ručně z časového rozsahu.
+      - Formulář srozumitelnější než u CIG: pod každým polem krátká nápověda + příklad; kroky jako řádky
+        (Enter = další krok, přesun, smazání); počítadlo zezelená / zoranžoví / zčervená, nic se neořezává
+        potichu; build, prostředí a čas UTC vyplněné samy (ukázat, co vybrat v IC); průvodce severity
+        s příklady (Playable … Unplayable / blokátor vydání); připomínka „nejdřív vyhledej existující issue
+        a raději přidej Contribute“ + klíčová slova ke kopírování; „Kopírovat postupně“ – jedno tlačítko
+        kopíruje pole v pořadí formuláře IC (Title -> Steps -> …), ukazuje, které je na řadě.
+      - Až poběží API 5.0 (viz docs/telemetry-api-5.0.md): kruhový buffer ~1× za s, 5 min, jen změny ->
+        časová osa ke zprávě: stav hry (menu / načítání / pauza), lokace (hierarchie + jurisdikce + armistice),
+        loď (název, třída, přistáno, podvozek, zdraví, štíty, QT stav + cíl), pěšky / EVA / sedadlo + režim,
+        **sledovaný kontrakt** (název, text cíle, splněno / celkem, revize – u chyb jako 17. 12. ukáže zaseknuté
+        cíle a smyčku „Return to…“), události (sedadlo, downed, smrt, respawn), a shard / ping / ztráta paketů /
+        FPS a hitche serveru, pokud má hráč zapnuté Debug Info (nabídnout v návodu). Bez player_name.
+        Souřadnice X/Y/Z API nedává.
+- [ ] **Přístup z mobilu přes domácí síť** (nápad 17. 12. 2026, zatím nestavět): pro hráče s jedním monitorem –
+      mobil vedle klávesnice jako druhý displej. Vypínač v menu ikony (výchozí vypnuto) -> server i na 0.0.0.0 (firewall
+      se zeptá), náhodný klíč v adrese (bez něj z jiného zařízení nic; PC ho nepotřebuje – aplikace nemá přihlášení
+      a POST mění data), QR kód s adresou v menu ikony. Největší práce: projít stránky pro úzký displej.
 - [ ] Další úpravy rozvržení podle Karlova návrhu (tři čísla nahoru? záložky?).
 - [ ] Zakázka rafinace bez otevření obchodu rafinérie se v logu neliší od terminálu ASOP (oba jen
       `OnRequestFetchVehicles`) -> 14. 12. se zařadila jako ASOP. Při příští rafinaci najít rozlišující řádek.
+
+## 0.14.0 (vydáno 19. 12. 2026)
+- [x] **Heslo pro oficiální Telemetry API (5.0)** (19. 12. 2026, 5.0 nečekaně na LIVE, build 13468618, 5.0.205):
+      `proto/` + `gen/` = SDK sc-5.0.4 (bit po bitu shodné s descriptorem v LIVE exe, schema_check vše ok), licence RSI
+      v `proto/LICENSE-RSI.txt` + `NOTICE-RSI.txt` (i do balíčku přes build.ps1). Hlavička `authorization: Bearer`,
+      kandidáti: heslo z apky (`data/telemetrie.json`, nikdy se nevrací v API) -> `user.cfg` -> `attributes.xml` profilu;
+      jeden pokus za cyklus (žádná dávka špatných -> RESOURCE_EXHAUSTED). Stavy missing / wrong / no_pass / throttled
+      (no_pass podle textu „has no passphrase yet“). Žlutý pruh s polem na heslo (nepřestaví se při refreshi), POST
+      `/api/telemetry-passphrase` jen s JSON (CORS preflight brání cizím stránkám). Mock: `MOCK_PASSPHRASE`.
+      README cs/en (krok 4 instalace), `zapnout-telemetrii.ps1` označen jako zastaralý. Otestováno na mocku.
+      **Ověřit na živé hře 5.0:**
+      - [ ] formáty Game.logu na 5.0 (kontrakty, smrti, TDD, nákupy…; zatím viděno jen ASOP 14/14)
+      - [x] připojeno 19. 12. 11:19 (LIVE 5.0, ještě v loading screenu), heslo apka načetla sama z `attributes.xml`
+            (`GameTelemetryPassphrase`, profil default); `user.cfg` v LIVE není. Zůstatek navázal na 18. 12. (bez wipu).
+      - [ ] co dnes dělá proměnná `GRPC_CLIENT_SERVER_ENABLED` (v exe 5.0 pořád 1×): pokud nic, z instalátoru
+            úlohu odebrat úplně (v 0.14.0 jen přejmenovaná na „pro starší verze hry 4.x“; FinishedLabel už
+            radí zapnout Game Telemetry ve hře místo restartu launcheru)
+      - [ ] DEAD / RESPAWN události (počítadlo smrtí jako druhý zdroj)
+- [x] **Wipe = epocha, ne mazání** (17. 12. 2026, připraveno předem): „Ano, wipe“ -> druhý krok „Co wipe smazal?“
+      (blueprinty / náklad ve skladech, tabulka `wipe_scope`; wipe bez řádku nemá vliv). Blueprinty: od wipu jen získané
+      (i znovu, sloupec `ts_last`), „Před wipem“ = starší stav jen k prohlížení; ruční přidání starého ho přesune do nové
+      epochy, smazání vrátí. TDD: wipe skladů zahodí otevřené loty (nevyprodaný náklad, FIFO). Pronájmy a rafinérie
+      z doby před jakýmkoli wipem se skryjí. „Zrušit wipe“ na stránce blueprintů (wipe -> sync, rozsah smazán).
+      Nevyřešeno: čára „wipe“ v grafu zůstatku (sezení už má štítek wipe).
+- [x] **Náhodné chyby updateru** („NoneType not subscriptable“, „not enough values to unpack“, „sqlite3 InterfaceError:
+      bad parameter or API misuse“, `since = None` v mode_spans; 17.–19. 12.): čtení z jednoho sqlite spojení z víc vláken
+      bez zámku. Čtecí metody Store/Ledger teď pod `@locked` (RLock). Zátěž 6 vláken × 150 build_state na mocku: 0 chyb.
+      Log „heslo chybí“ jen při změně stavu (ne každých 5 s); složka hry se zjistí hned při startu (heslo z profilu).
 
 ## 0.13.2 (vydáno 17. 12. 2026)
 - [x] Blueprinty: název „@item_Name…“ (hra neměla text předmětu, 13. 11. u testera) se přeloží přes klíče
@@ -42,6 +100,35 @@
       Recepty (suroviny na výrobu) v logu nejsou – případně z Game2.dcb; Karel zatím nechce.
 
 ## Čeká na PTU 5.0 (až bude hratelné)
+- [~] **Oficiální Telemetry API + heslo** (19. 12.: povinná část hotová, viz Další verze; zbytek = nápady níže) (podrobně: `docs/telemetry-api-5.0.md`; oznámeno 18. 12. 2026, comm-link 21500 „Introducing Telemetry & StarDeck“,
+      docs developers.robertsspaceindustries.com/sc/sdk/5.0.0/telemetry/, SDK 5.0.4 na github.com/cig-oss/starcitizen-sdk).
+      Stejný gRPC 127.0.0.1:2942, balíček sc.game.telemetry.v1, `uec_balance` dál pole 4 -> kompatibilní.
+      Zapnutí ve hře: Options -> Comms, FOIP, VR & Head Tracking -> Game Telemetry = Yes (výchozí vypnuto).
+      **Každé volání musí poslat metadata `authorization: Bearer <heslo>`**, jinak UNAUTHENTICATED (UNAVAILABLE = hra
+      heslo ještě nemá, RESOURCE_EXHAUSTED = moc špatných pokusů). Heslo: v nastavení hry, nebo `user.cfg`
+      `server.game.telemetry.passphrase = …` (prázdné -> hra vygeneruje a uloží „do profilu“ – kam, zjistit).
+      Plán (Karel 18. 12.: počkat na PTU build s tímto nastavením, dnes LIVE nebude): poslat hlavičku, políčko pro
+      vložení hesla (uložit v data/, nevracet v API), číst heslo z `user.cfg`, banner při UNAUTHENTICATED s návodem,
+      proto nahradit oficiálními ze SDK, README + označit `zapnout-telemetrii.ps1` za zastaralý. Na PTU ověřit:
+      kde je volba, kam se ukládá vygenerované heslo (složka USER?), jestli LIVE 4.x hlavičku ignoruje.
+      Do `user.cfg` sami nezapisovat (slib „do hry nezasahujeme“). Nová pole: tracked_contract, crime_stat,
+      player_name (neukládat), game state. TriggerGameAction je teď oficiální s vypínačem – dál nestavět.
+      Celé API 5.0.4 prošlé 18. 12. – co dává našim bodům:
+      - `game.state` (menu / načítání / ve hře) + `game_mode` („SC_Default“) + `menu_open` -> pauza sezení bez Game.logu.
+      - `actor.state.location`: hierarchie (systém -> planeta -> měsíc -> místo, id + název) + jurisdikce + armistice
+        -> cestovní deník, názvy TDD terminálů. **Souřadnice X/Y/Z v API nejsou** (ani vektor rychlosti).
+      - `vehicle.quantum_travel`: stav, cíl, `eta_seconds`, `remaining_distance_m` -> délka skoků.
+      - `vehicle.state.name` / `class_name` -> jakou lodí letím (expedice, refuel, cestovní deník).
+      - `operator_mode` (MINING / SALVAGE / SCANNING / QUANTUM…) -> čas reálně strávený těžbou v expedici.
+      - `tracked_contract`: id, název, zadavatel, splněné / celkem cílů, `ends_at` – jen SLEDOVANÝ kontrakt
+        a **bez odměny** -> pomůže párování, výplatu dál z logu.
+      - `crime_stat`, `vitals`, palivo (H 0–1, QT volitelné), štíty, zdraví lodi.
+      - `game.debug` (jen se zapnutým Debug Info): shard id / název, ping, FPS serveru -> Issue Reporter.
+      - Události pořád jen spawn / smrt / sedadlo / downed / respawn – **žádné kills**, NPC dál z logu.
+      - **Počítadlo smrtí (Karlův nápad 18. 12.):** DEAD + RESPAWN z API jako druhý zdroj vedle Game.logu
+        (`Class(body_`, 68/68). Na LIVE 4.x DEAD 27. 11. nepřišel -> na 5.0 ověřit, jestli chodí. Smrt = DEAD, nebo
+        RESPAWN bez předchozího DEAD (záloha); duplicity s logem hlídá stávající 60 s okno. Log zůstává hlavní,
+        API drží počítadlo, kdyby 5.0 změnila formát logu. Bonus: čas od smrti do respawnu.
 - [ ] **Telemetrie na PTU nenaběhla** (2026-11-26): `PTU\user.cfg` má `server.game.telemetry.enabled = 1`, log ukazuje
       `[User CFG] server.game.telemetry.enabled=true` i `GRPC_CLIENT_SERVER_ENABLED=true`, ale `No Star Engine services started`
       a port 2942 neposlouchal (zatím jen menu/tvorba postavy). Ověřit po spawnu; v logu hledat registraci služby a 127.0.0.1:2942.
@@ -65,13 +152,28 @@
       ... FinalStop=N` (úseky) a `Quantum Drive Arrived - Arrived at Final Destination`.
       -> Rozhodnuto: vzdálenost / skoky / spotřebu řešit až s funkčním API 5.0, ne z polovičních dat na LIVE.
       Navíc pak: čas v lodi / pěšky / v EVA (`actor.state.locomotion`), spotřeba vodíku v % nádrže.
+      Nápad 18. 12. (Karel): výběr cíle QT z deníku / oblíbených bez mobiGlasu a mapy – API 5.0.4 to neumí (akce
+      bez parametrů). Kdyby CIG přidal akci typu „nastav cíl QT“ (místa mají stálé `LocationName.id`) nebo oblíbené
+      v mobiGlasu, deník by sloužil jako seznam oblíbených. Volba hráče, ne automatizace. Zatím čekat, co přijde
+      od komunity (StarDeck), případně podpořit návrh na Spectru.
 - [ ] Automatické pojmenování TDD terminálů podle polohy.
 - [ ] Ceník lodí / součástek pro cíle: Game.log nabídku obchodu nezapisuje (ověřeno v Astro Armada 28. 11. 2026,
       jen „OnGainedAuthority“), ceny jen u nákupu / pronájmu. Externí služby (UEX) zatím ne – podívat se, co přinese 5.0.
 - [ ] Případně: sledovaný kontrakt z telemetrie (přesnější než párování z logu), stav hry (menu/načítání/ve hře).
 - [ ] **Kalkulačka těžby (Prospector)** – hlavy + moduly + vhodné horniny, data z `Data.p4k` (`Game2.dcb`, parser
       ověřen sondou 13. 12. 2026). Stavět až po vydání 5.0 LIVE (těžba se může přebalancovat). Ukazovat i rozsah
-      výkonu hlavy (min. throttle: Helix S1 20 % = 780, Hofstede / Arbor 5 %).
+      výkonu hlavy (min. throttle: Helix S1 20 % = 780, Hofstede / Arbor 5 %). Nejen Prospector – i MOLE (Karel
+      od 17. 12. těží s MOLE, ~1,5× výkonnější než Prospector) a další těžební lodě.
+- [ ] **Kalkulačka zbraní lodí (zjednodušená, nápad 18. 12. 2026)**: loď -> hardpointy (velikost) -> zbraně, které
+      pasují -> DPS, alfa, dostřel, rychlost střely; součet za loď (např. Taurus + Atrion). Data z `Game2.dcb` přes
+      `dcb.py` (jako katalog blueprintů), nic externího. Bez napájení / tepla à la Erkul (CIG mění každý patch,
+      údržba se nevyplatí). Samostatná stránka „Vybavení“ (spolu s těžební kalkulačkou), ne přestavba aplikace.
+      Až po vydání 5.0 LIVE.
+      Načtení z lodi (Karlův nápad 18. 12.): API 5.0 dává `vehicle.state.class_name` (která loď) a `weapons.weapons[]`
+      s `name` (zobrazovaný název zbraně, napájení, připravenost, skupina) -> tlačítko „Načíst z lodi“ předvyplní
+      loď + zbraně (název -> záznam v Game2.dcb přes klíče z global.ini), ruční úprava zůstane. Jen zbraně sedadla,
+      ve kterém sedíš (věže zvlášť). Komponenty (štíty, chladiče, elektrárna, QT) ani těžební hlavy / moduly API
+      nedává – na 5.0 ověřit, jestli se těžební laser v režimu MINING neobjeví ve `weapons`.
 - [ ] **Výnos expedice (aUEC/h)**: prodej rafinované rudy přichází hodiny po expedici a přímá vazba v logu není
       (jen nepřímá: surovina + čas po dokončení zakázky). Podívat se, jestli 5.0 nepřinese něco pro párování;
       jinak ruční přiřazení prodeje k expedici. Měřítkem pak aUEC/h po odečtení poplatků a claimů, ne SCU/h.

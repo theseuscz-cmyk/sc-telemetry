@@ -50,16 +50,19 @@ The app has a dark and a light theme – the pictures follow your GitHub theme.
 1. Download `SC-Telemetry-Setup-<version>.exe` from [Releases](../../releases) and run it.
    Windows may say "Windows protected your PC" (the installer isn't code-signed) →
    **More info → Run anyway**. No admin rights needed.
-2. Keep **Enable in-game telemetry** checked (and start with Windows if you like).
-3. **Fully quit the RSI Launcher** (including from the tray) and start it again – otherwise the game
-   won't enable telemetry.
-4. Start the game. The tray icon turns green; click it to open the charts.
+2. Tick start with Windows if you like.
+3. *(Game 4.x only: keep the GRPC_CLIENT_SERVER_ENABLED variable checked and fully restart the RSI Launcher.)*
+4. **Game version 5.0 and later:** in the game turn on **Options → Comms, FOIP, VR & Head Tracking → Game
+   Telemetry** (and make a passphrase there if needed – **New Game Telemetry Passphrase**). The app reads the
+   passphrase from the game profile by itself; if it can't, a yellow bar shows where to paste it from **Game
+   Telemetry Passphrase**. The passphrase stays on your PC and is not your RSI account password.
+5. Start the game. The tray icon turns green; click it to open the charts.
 
-> ⚠️ **The app relies on the game's telemetry, which CIG does not officially document.** It works on
-> **LIVE**; on **PTU** and in new versions (e.g. **5.0**) it is not guaranteed – CIG may switch it off when
-> deploying a new version (on PTU 5.0 it was off as of 11/2026). Without telemetry no balance is recorded, so no
-> balance, sections or TDD stats either; your collected history stays viewable. The app detects this and
-> shows "game is running, but telemetry is unavailable".
+> ℹ️ The app uses the game's **official Telemetry API** (since 5.0, [CIG docs](https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/telemetry/)).
+> CIG doesn't guarantee compatibility between game versions, and on **PTU** the API may be off. Without
+> telemetry no balance is recorded, so no balance, sections or TDD stats either; your collected history stays
+> viewable. The app detects this and shows "game is running, but telemetry is unavailable" (and what to do
+> when the passphrase is missing).
 
 - Game language: **English and Czech**. Contract accept / complete is verified in both; the English
   format of the *Call to Arms* kill reward hasn't been seen yet (a generic "N aUEC" notification match is
@@ -76,7 +79,9 @@ might be useful to someone else too. Ideas and bug reports are welcome ([Issues]
 fix bugs, but new features based on feedback aren't guaranteed – they'll come when I want them myself or
 when they make sense to me.
 
-If you want to change it your way, take the source – the [MIT](LICENSE) license allows it.
+If you want to change it your way, take the source – the [MIT](LICENSE) license allows it. Exception: `proto/`
+(official telemetry schema from the [Star Citizen SDK](https://github.com/cig-oss/starcitizen-sdk), unchanged) and
+`gen/` (code generated from it) are under RSI's licence – see [proto/LICENSE-RSI.txt](proto/LICENSE-RSI.txt).
 
 ## Run from source / build
 

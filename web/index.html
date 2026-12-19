@@ -112,6 +112,13 @@ function toggleTheme() { const t = document.documentElement.dataset.theme === "d
             border-radius: 12px; padding: 8px 14px; margin-top: 10px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
   .banner b { color: var(--ink); }
   .banner .msg { flex: 1; min-width: 300px; }
+  .banner .wipe-opts { display: inline-flex; gap: 10px; align-items: center; margin-right: 6px; }
+  .banner .wipe-opts label { cursor: pointer; white-space: nowrap; }
+  .banner .auth-form { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .banner .auth-form input[type=password], .banner .auth-form input[type=text] { font: inherit; font-size: 13px; width: 260px;
+                   padding: 3px 8px; border-radius: 8px; border: 1px solid var(--axis); background: var(--surface); color: var(--ink); }
+  .banner .auth-form label { white-space: nowrap; cursor: pointer; }
+  .banner .small { font-size: 12px; }
   .banner button { font: inherit; font-size: 13px; border-radius: 8px; padding: 3px 12px; cursor: pointer;
                    border: 1px solid var(--axis); background: var(--surface); color: var(--ink); }
 
@@ -204,6 +211,7 @@ function toggleTheme() { const t = document.documentElement.dataset.theme === "d
     <div class="status"><span class="dot" id="dot"></span><span id="status" data-i18n="status.loading">načítám…</span></div>
   </header>
 
+  <div id="authBanner"></div>
   <div id="banners"></div>
 
   <div class="layout">
@@ -980,20 +988,65 @@ function drawBanners(d) {
     const div = document.createElement("div"); div.className = "banner";
     div.innerHTML = `<div class="msg">⚠ <b>${esc(wenv)}:</b> ${t("wipe.drop", {from: fmt.format(v - diff), to: fmt.format(v), when: dhm(ts)})} `
       + `<b>${t("wipe.question")}</b> <span class="muted">${t("wipe.explain")}</span></div>`;
-    for (const [label, val] of [[t("wipe.yes"), true], [t("wipe.no"), false]]) {
-      const b = document.createElement("button"); b.textContent = label;
-      b.onclick = async () => { await post("/api/wipe", {id, wipe: val}); refresh(); loadHistory(); };
-      div.appendChild(b);
+    const btn = (label, fn) => { const b = document.createElement("button"); b.textContent = label; b.onclick = fn; div.appendChild(b); };
+    const step = wipeStep[id];  // druhý krok po „Ano“: co wipe smazal (stav přežije obnovení stránky každých pár s)
+    if (!step) {
+      btn(t("wipe.yes"), () => { wipeStep[id] = {blueprints: true, cargo: true}; refresh(); });
+      btn(t("wipe.no"), async () => { await post("/api/wipe", {id, wipe: false}); refresh(); loadHistory(); });
+      return div;
     }
+    const opts = document.createElement("span"); opts.className = "wipe-opts";
+    opts.innerHTML = `<b>${t("wipe.what")}</b> `
+      + ["blueprints", "cargo"].map(k => `<label><input type="checkbox" data-k="${k}"${step[k] ? " checked" : ""}> ${t("wipe.scope." + k)}</label>`).join(" ");
+    opts.querySelectorAll("input").forEach(c => c.onchange = () => { step[c.dataset.k] = c.checked; });
+    div.appendChild(opts);
+    btn(t("wipe.confirm"), async () => { await post("/api/wipe", {id, wipe: true, ...step}); delete wipeStep[id]; refresh(); loadHistory(); });
+    btn(t("wipe.back"), () => { delete wipeStep[id]; refresh(); });
     return div;
   }));
 }
+
+/* heslo telemetrie (hra 5.0+): pruh se přestaví jen při změně stavu, ať refresh nesmaže rozepsané heslo */
+let authKey = null;
+function drawAuth(d) {
+  const box = document.getElementById("authBanner"), a = d.telemetry_auth || {};
+  const fresh = d.last_frame && d.now - d.last_frame < 5;
+  const state = fresh ? null : ["missing", "wrong", "no_pass"].includes(a.state) ? a.state
+    : (d.game_no_telemetry && !a.state ? "off" : null);
+  const key = state && `${state}|${LANG}|${a.saved}`;
+  if (key === authKey) return;
+  authKey = key;
+  if (!state) { box.replaceChildren(); return; }
+  const env = esc(a.game || d.game_no_telemetry || "");
+  const msg = {off: "auth.off", missing: "auth.missing", wrong: "auth.wrong", no_pass: "auth.noPass"}[state];
+  const div = document.createElement("div"); div.className = "banner";
+  div.innerHTML = `<div class="msg">⚠ ${t(msg, {env, path: t("auth.path")})}`
+    + `<br><span class="muted small">${t("auth.note")}</span></div>`
+    + `<span class="auth-form"><input type="password" autocomplete="off" spellcheck="false" maxlength="128" placeholder="${esc(t("auth.placeholder"))}">`
+    + `<label><input type="checkbox"> ${t("auth.show")}</label><button>${t("auth.save")}</button>`
+    + (a.saved ? `<button data-clear>${t("auth.clear")}</button>` : "") + `<span class="small"></span></span>`;
+  const inp = div.querySelector("input[type=password]"), info = div.querySelector(".auth-form .small");
+  div.querySelector("input[type=checkbox]").onchange = e => { inp.type = e.target.checked ? "text" : "password"; };
+  const save = async () => {
+    const r = await post("/api/telemetry-passphrase", {passphrase: inp.value.trim()});
+    info.textContent = r.ok ? t("auth.saved") : t("auth.invalid");
+    if (r.ok) { inp.value = ""; authKey = "saving"; }  // další refresh pruh přestaví podle nového stavu
+  };
+  div.querySelector("button:not([data-clear])").onclick = save;
+  inp.onkeydown = e => { if (e.key === "Enter") save(); };
+  const clr = div.querySelector("button[data-clear]");
+  if (clr) clr.onclick = async () => { await post("/api/telemetry-passphrase", {clear: true}); authKey = null; refresh(); };
+  box.replaceChildren(div);
+}
+
+const wipeStep = {};  // id podezřelého wipu -> {blueprints, cargo} během potvrzování
 
 function drawStatus(d) {
   const dot = document.getElementById("dot"), st = document.getElementById("status");
   const fresh = d.last_frame && d.now - d.last_frame < 5;
   dot.className = "dot " + (fresh ? "ok" : d.status === "připojování" ? "wait" : "err");
-  const gnt = !fresh && d.game_no_telemetry;
+  const au = d.telemetry_auth || {};  // hra běží, jen heslo chybí / nesedí -> taky „běží, ale telemetrie nedostupná“
+  const gnt = !fresh && (d.game_no_telemetry || (["missing", "wrong", "no_pass", "throttled"].includes(au.state) && au.game));
   st.textContent = fresh ? t("status.connected", {env: d.live_env})
     : gnt ? t("status.noTelemetry", {env: gnt}) : t("status.notRunning");
   if (gnt) dot.className = "dot wait";
@@ -1128,7 +1181,7 @@ async function refresh() {
   }
 }
 function render(d) {
-  drawEnvs(d); drawModes(d); drawBanners(d); drawStatus(d); drawTiles(d);
+  drawEnvs(d); drawModes(d); drawAuth(d); drawBanners(d); drawStatus(d); drawTiles(d);
   drawChart(d); drawSectionTable(d); drawSessionTable(d); drawSectionTabs(); drawRent(); drawRef(); drawExp(); drawFold();
 }
 /* volá i18n.js po přepnutí jazyka – překreslit z posledních dat */

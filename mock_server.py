@@ -12,6 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "gen"))
 
+import os  # noqa: E402
 import grpc  # noqa: E402
 from sc.game.telemetry.v1 import api_pb2, api_pb2_grpc  # noqa: E402
 
@@ -103,6 +104,10 @@ class FakeGame(api_pb2_grpc.GameTelemetryServiceServicer):
         self.fuel = 0.4
 
     def TelemetryStream(self, request, context):
+        # jako hra 5.0: s MOCK_PASSPHRASE chce metadata „authorization: Bearer <heslo>“
+        want = os.environ.get("MOCK_PASSPHRASE")
+        if want and dict(context.invocation_metadata()).get("authorization") != f"Bearer {want}":
+            context.abort(grpc.StatusCode.UNAUTHENTICATED, "Missing or wrong telemetry passphrase.")
         if self.balance is None:
             self.balance = FakeGame.start_balance
         log = None

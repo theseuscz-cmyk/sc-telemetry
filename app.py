@@ -14,6 +14,7 @@ Typy záznamů v tabulce `balance.kind`:
     wipe?sync  podezření na wipe, čeká na potvrzení (ze synchronizace)
 """
 import argparse
+import html
 import json
 import logging
 import re
@@ -86,7 +87,80 @@ def detect_env() -> tuple[str, str] | None:
     return None
 
 
+# ---------------------------------------------------------------- heslo telemetrie (od 5.0)
+# Hra chce u každého volání metadata „authorization: Bearer <heslo>“. Heslo hráč vidí ve hře (Options -> Comms, FOIP,
+# VR & Head Tracking -> Game Telemetry Passphrase). Apka ho nikdy nevrací přes svoje API ani ho nikam neposílá.
+PASS_FILE = DATA / "telemetrie.json"
+_pass_lock = threading.Lock()
+
+
+def valid_passphrase(p: str) -> bool:
+    return 0 < len(p) <= 128 and p == p.strip() and all(32 <= ord(c) <= 126 for c in p)  # tisknutelné ASCII (dokumentace)
+
+
+def load_saved_passphrase() -> str | None:
+    try:
+        p = str(json.loads(PASS_FILE.read_text(encoding="utf-8")).get("passphrase") or "")
+        return p if valid_passphrase(p) else None
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def save_passphrase(p: str | None) -> bool:
+    """Uloží heslo zadané hráčem do data/ (None = smazat)."""
+    with _pass_lock:
+        if p is None:
+            PASS_FILE.unlink(missing_ok=True)
+            return True
+        p = p.strip()
+        if not valid_passphrase(p):
+            return False
+        PASS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = PASS_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"passphrase": p}), encoding="utf-8")
+        tmp.replace(PASS_FILE)
+        return True
+
+
+def game_passphrases(env_dir: str | None) -> list[tuple[str, str]]:
+    """Heslo, které hráč nastavil přímo ve hře: [(zdroj, heslo)]. Jen čtení – do souborů hry nic nezapisujeme.
+    user.cfg: server.game.telemetry.passphrase = …  (dokumentace CIG)
+    attributes.xml profilu: atribut s „TelemetryPassphrase“ v názvu (název podle exe 5.0 – ověřit na živé hře)."""
+    if not env_dir:
+        return []
+    out = []
+    try:
+        for line in (Path(env_dir) / "user.cfg").read_text(encoding="utf-8", errors="replace").splitlines():
+            # komentář za hodnotou („… = Heslo   ; poznámka“, jako v dokumentaci CIG) do hesla nepatří
+            m = re.match(r"\s*server\.game\.telemetry\.passphrase\s*=?\s*(.*?)(?:\s+;.*)?\s*$", line)
+            if m and valid_passphrase(m.group(1)):
+                out.append(("user.cfg", m.group(1)))
+    except OSError:
+        pass
+    try:
+        attrs = (Path(env_dir) / "user" / "client" / "0" / "Profiles" / "default" / "attributes.xml").read_text(
+            encoding="utf-8", errors="replace")
+        for name, val in re.findall(r'<Attr name="([A-Za-z]*TelemetryPassphrase)" value="([^"]*)"', attrs):
+            val = html.unescape(val)
+            if valid_passphrase(val):
+                out.append(("profil hry", val))
+    except OSError:
+        pass
+    return out
+
+
 # ---------------------------------------------------------------- úložiště
+def locked(fn):
+    """Čtení z databáze pod zámkem: spojení sdílí tray, web i čtení Game.logu (souběh = náhodné chyby sqlite)."""
+    import functools
+
+    @functools.wraps(fn)
+    def wrap(self, *a, **k):
+        with self.lock:
+            return fn(self, *a, **k)
+    return wrap
+
+
 class Store:
     def __init__(self, path: Path):
         self.db = sqlite3.connect(path, check_same_thread=False)
@@ -116,6 +190,7 @@ class Store:
         self.ledger = ledger.Ledger(self)
 
     # -- styl hry (časová osa: od kdy platí který mód)
+    @locked
     def mode(self) -> str:
         r = self.db.execute("SELECT mode FROM modes ORDER BY ts DESC LIMIT 1").fetchone()
         return r[0] if r else "default"
@@ -129,6 +204,7 @@ class Store:
                 self.db.commit()
         return True
 
+    @locked
     def mode_spans(self, since: float, until: float):
         """[[od, do, mód], ...] pro interval – na podbarvení grafu."""
         rows = self.db.execute("SELECT ts, mode FROM modes ORDER BY ts").fetchall()
@@ -163,6 +239,7 @@ class Store:
         return {"net": net, "secs": round(secs)}
 
     # -- zápis
+    @locked
     def last_value(self, env: str):
         r = self.db.execute(
             "SELECT value FROM balance WHERE env=? ORDER BY ts DESC, id DESC LIMIT 1", (env,)
@@ -231,17 +308,25 @@ class Store:
                 self.db.execute("UPDATE sessions SET pause_s = pause_s + ? WHERE id=?", (pause, sid))
             self.db.commit()
 
-    def resolve_wipe(self, row_id: int, is_wipe: bool) -> bool:
+    def resolve_wipe(self, row_id: int, is_wipe: bool, blueprints: bool = True, cargo: bool = True) -> bool:
+        """Ano = wipe (+ co smazal: blueprinty / náklad ve skladech -> od teď nová epocha, starší data zůstanou
+        k prohlížení). Ne = zpět na tx / sync. Ne u už potvrzeného wipu = zrušit wipe (-> sync)."""
         with self.lock:
             r = self.db.execute("SELECT kind FROM balance WHERE id=?", (row_id,)).fetchone()
-            if not r or not r[0].startswith("wipe?"):
+            if not r or not (r[0].startswith("wipe?") or (r[0] == "wipe" and not is_wipe)):
                 return False
-            new = "wipe" if is_wipe else r[0].split("?", 1)[1]  # Ne -> zpět na tx / sync
+            new = "wipe" if is_wipe else "sync" if r[0] == "wipe" else r[0].split("?", 1)[1]
             self.db.execute("UPDATE balance SET kind=? WHERE id=?", (new, row_id))
+            if is_wipe:
+                self.db.execute("INSERT OR REPLACE INTO wipe_scope(balance_id, blueprints, cargo) VALUES (?,?,?)",
+                                (row_id, int(blueprints), int(cargo)))
+            else:
+                self.db.execute("DELETE FROM wipe_scope WHERE balance_id=?", (row_id,))
             self.db.commit()
             return True
 
     # -- čtení
+    @locked
     def envs(self):
         found = [r[0] for r in self.db.execute("SELECT DISTINCT env FROM balance")]
         return sorted(found, key=lambda e: (e != "LIVE", e))  # LIVE vždy první
@@ -398,7 +483,13 @@ class Collector(threading.Thread):
         self.schema = None  # výsledek kontroly schématu (None = probíhá)
         self.game_env = None    # běžící StarCitizen.exe (LIVE/PTU…), i když telemetrie neodpovídá
         self.game_since = None  # od kdy tak běží
+        self.game_dir = None    # jeho složka (kvůli heslu v user.cfg / profilu)
         self.logwatch = None
+        # heslo: None = neřešeno (hra neposlouchá) | ok | missing | wrong | no_pass (hra heslo ještě nemá) | throttled
+        self.auth = None
+        self.auth_source = None  # odkud je heslo, se kterým se povedlo připojit (app / user.cfg / profil hry)
+        self._pass_i = 0         # kolikátého kandidáta na heslo zkoušet
+        self.wake = threading.Event()  # nové heslo z webu -> zkusit hned, nečekat 5 s
         self.in_menu = False  # nastavuje logwatch podle Game.log (gamerules ≠ SC_Default = menu / Arena Commander)
 
     def off(self) -> frozenset:
@@ -418,17 +509,29 @@ class Collector(threading.Thread):
     def live(self) -> bool:
         return self.last_frame is not None and time.time() - self.last_frame < 5
 
-    def _stream(self):
+    def passphrases(self) -> list[tuple[str, str]]:
+        """Kandidáti na heslo v pořadí: zadané v apce, pak z nastavení hry. Bez duplicit."""
+        out, seen = [], set()
+        saved = load_saved_passphrase()
+        for src, p in ([("app", saved)] if saved else []) + game_passphrases(self.game_dir or self.env_dir):
+            if p not in seen:
+                seen.add(p)
+                out.append((src, p))
+        return out
+
+    def _stream(self, cand: tuple[str, str] | None):
         committed = None   # poslední uložená hodnota v tomto připojení
         pending = None     # (hodnota, od kdy) – čeká na ustálení
         last_beat = 0.0
         last_death = {}
         with grpc.insecure_channel(self.target) as ch:
             stub = api_pb2_grpc.GameTelemetryServiceStub(ch)
-            for resp in stub.TelemetryStream(api_pb2.TelemetryStreamRequest()):
+            md = (("authorization", f"Bearer {cand[1]}"),) if cand else None
+            for resp in stub.TelemetryStream(api_pb2.TelemetryStreamRequest(), metadata=md):
                 now = time.time()
                 if self.status != "připojeno":
                     self.status, self.error = "připojeno", None
+                    self.auth, self.auth_source = "ok", cand[0] if cand else None
                     found = self.env_override or detect_env()
                     self.env, self.env_dir = found if found else ("NEZNÁMÉ", None)
                     hints = Hints()
@@ -469,19 +572,41 @@ class Collector(threading.Thread):
 
     def run(self):
         while True:
+            if self.game_dir is None:
+                self._watch_game()  # složka hry kvůli heslu z profilu – hned při startu, ne až po prvním neúspěchu
+            cands = self.passphrases()
+            cand = cands[self._pass_i % len(cands)] if cands else None
             try:
                 self.status = "připojování"
-                self._stream()
+                self._stream(cand)
                 self.status = "stream ukončen"
             except grpc.RpcError as e:
                 self.status, self.error = "odpojeno", e.code().name
+                self._auth_error(e, cand, len(cands))
             except Exception as e:  # noqa: BLE001
                 self.status, self.error = "chyba", repr(e)
             if self.sid is not None and self.last_frame:
                 self.store.touch(self.sid, self.last_frame)
             self.sid = None
             self._watch_game()
-            time.sleep(5)
+            if self.wake.wait(5):
+                self.wake.clear()
+                self._pass_i = 0  # nové heslo z apky je první kandidát
+
+    def _auth_error(self, e: grpc.RpcError, cand, n: int):
+        code, details = e.code(), (e.details() or "")
+        if code == grpc.StatusCode.UNAUTHENTICATED:
+            new = "wrong" if cand else "missing"
+            if new != self.auth:  # do logu jen změna stavu, ne každý pokus po 5 s
+                logging.info("telemetrie: heslo %s (%s)", "nesedí" if cand else "chybí", cand[0] if cand else "-")
+            self.auth = new
+            self._pass_i += 1  # příště další kandidát (bez dávky špatných pokusů – hra by na 1 s blokovala)
+        elif code == grpc.StatusCode.RESOURCE_EXHAUSTED:
+            self.auth = "throttled"
+        elif code == grpc.StatusCode.UNAVAILABLE and "passphrase" in details.lower():
+            self.auth = "no_pass"  # „Game telemetry has no passphrase yet. Retry later.“
+        elif code == grpc.StatusCode.UNAVAILABLE:
+            self.auth = None  # hra neběží / telemetrie ve hře vypnutá (port neposlouchá)
 
     def _watch_game(self):
         """Telemetrie neodpovídá – běží vůbec hra? (rozliší „hra neběží“ od „hra běží, ale API je vypnuté“)"""
@@ -493,18 +618,20 @@ class Collector(threading.Thread):
         if found:
             if self.game_env != found[0]:
                 self.game_env, self.game_since = found[0], now
+            self.game_dir = found[1]
         else:
-            self.game_env = self.game_since = None
+            self.game_env = self.game_since = self.game_dir = None
 
 
 def active_rentals(store: Store, env: str):
     """Pronájmy z Game.log, které ještě běží (nebo skončily před méně než hodinou). Konec = začátek + délka."""
     import ledger
     now = time.time()
+    since = max(now - 31 * 86400, store.ledger.wipe_ts(env))  # pronájmy z doby před wipem už neplatí
     with store.lock:
         rows = store.db.execute(
             "SELECT id, ts, item, qty FROM events WHERE env=? AND type='rental' AND qty IS NOT NULL AND ts > ?",
-            (env, now - 31 * 86400)).fetchall()
+            (env, since)).fetchall()
     out = [{"id": r[0], "ship": ledger.ship_name(r[2]), "start": r[1], "end": r[1] + r[3] * 86400} for r in rows]
     return sorted((r for r in out if r["end"] > now - 3600), key=lambda r: r["end"])
 
@@ -546,6 +673,9 @@ def build_state(store: Store, collector: Collector, env: str | None, range_s: fl
     gs = collector.game_since
     data["game_no_telemetry"] = (collector.game_env if not collector.live and gs and data["now"] - gs > 60
                                  else None)
+    # heslo telemetrie: stav + jestli je nějaké uložené v apce (samotné heslo se nikdy neposílá)
+    data["telemetry_auth"] = {"state": collector.auth, "source": collector.auth_source,
+                              "saved": load_saved_passphrase() is not None, "game": collector.game_env}
     data["diag"] = diagnostics(collector, sess if collector.live and collector.env == env else None)
     return data
 
@@ -612,9 +742,14 @@ def make_handler(store: Store, collector: Collector):
                 self.send(200, json.dumps({"items": store.ledger.bp_catalog()}).encode(), "application/json")
             elif path == "/api/blueprints":
                 from urllib.parse import parse_qs
-                env = parse_qs(query).get("env", [None])[0] or build_state(store, collector, None, HOUR)["env"]
-                self.send(200, json.dumps({"env": env, "items": store.ledger.blueprints(env), "notes": store.ledger.bp_notes(),
-                                           "lang": i18n.get_lang()}).encode(), "application/json")
+                qs = parse_qs(query)
+                env = qs.get("env", [None])[0] or build_state(store, collector, None, HOUR)["env"]
+                before = qs.get("before", ["0"])[0] == "1"
+                wipe = next((w for w in reversed(store.ledger.wipes(env)) if w["blueprints"]), None)
+                self.send(200, json.dumps({"env": env, "items": store.ledger.blueprints(env, before_wipe=before and bool(wipe)),
+                                           "notes": store.ledger.bp_notes(), "lang": i18n.get_lang(), "before": before and bool(wipe),
+                                           "wipe": wipe and {**wipe, "before_count": len(store.ledger.blueprints(env, before_wipe=True))}
+                                           }).encode(), "application/json")
             elif path == "/api/tdd":
                 from urllib.parse import parse_qs
                 p = {k: v[0] for k, v in parse_qs(query).items()}
@@ -652,6 +787,20 @@ def make_handler(store: Store, collector: Collector):
                 self.send(404, b"not found", "text/plain")
 
         def do_POST(self):
+            if self.path == "/api/telemetry-passphrase":
+                # {passphrase: "…"} | {clear: true}. Jen JSON: cizí stránka v prohlížeči by kvůli CORS preflightu
+                # (na OPTIONS neodpovídáme) požadavek vůbec neposlala.
+                ok = False
+                if self.headers.get("Content-Type", "").startswith("application/json"):
+                    try:
+                        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                        ok = save_passphrase(None if body.get("clear") else str(body.get("passphrase", "")))
+                    except Exception:  # noqa: BLE001
+                        ok = False
+                if ok:
+                    collector.wake.set()
+                self.send(200 if ok else 400, json.dumps({"ok": ok}).encode(), "application/json")
+                return
             if self.path == "/api/goal":
                 try:
                     body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
@@ -783,7 +932,8 @@ def make_handler(store: Store, collector: Collector):
             if self.path == "/api/wipe":
                 try:
                     body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
-                    ok = store.resolve_wipe(int(body["id"]), bool(body["wipe"]))
+                    ok = store.resolve_wipe(int(body["id"]), bool(body["wipe"]),
+                                            bool(body.get("blueprints", True)), bool(body.get("cargo", True)))
                 except Exception:  # noqa: BLE001
                     ok = False
                 self.send(200 if ok else 400, json.dumps({"ok": ok}).encode(), "application/json")

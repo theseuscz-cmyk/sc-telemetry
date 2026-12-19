@@ -37,16 +37,16 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 [CustomMessages]
 cs.TaskAutostart=Spouštět SC Telemetry po přihlášení do Windows
 en.TaskAutostart=Start SC Telemetry when I sign in to Windows
-cs.TaskTelemetry=Zapnout telemetrii ve hře (proměnná GRPC_CLIENT_SERVER_ENABLED)
-en.TaskTelemetry=Enable in-game telemetry (GRPC_CLIENT_SERVER_ENABLED variable)
+cs.TaskTelemetry=Proměnná GRPC_CLIENT_SERVER_ENABLED (pro starší verze hry 4.x)
+en.TaskTelemetry=GRPC_CLIENT_SERVER_ENABLED variable (for older game versions 4.x)
 cs.RunApp=Spustit SC Telemetry
 en.RunApp=Launch SC Telemetry
 cs.DeleteData=Smazat i nasbíraná data (historie zůstatku, transakce, TDD, zálohy)?%n%n%1%n%nPokud budeš aplikaci ještě někdy používat, zvol Ne – data zůstanou a nová instalace na ně naváže.
 en.DeleteData=Also delete the collected data (balance history, transactions, TDD, backups)?%n%n%1%n%nIf you might use the app again, choose No – the data stays and a new install will pick it up.
 
 [Messages]
-cs.FinishedLabel=SC Telemetry je nainstalovaná a běží na pozadí (ikona v liště u hodin).%n%nDŮLEŽITÉ: úplně zavři RSI Launcher (i z lišty u hodin) a spusť ho znovu – teprve pak hra telemetrii zapne.
-en.FinishedLabel=SC Telemetry is installed and runs in the background (tray icon).%n%nIMPORTANT: fully quit the RSI Launcher (including from the tray) and start it again – only then will the game enable telemetry.
+cs.FinishedLabel=SC Telemetry je nainstalovaná a běží na pozadí (ikona v liště u hodin).%n%nDŮLEŽITÉ (Star Citizen 5.0+): ve hře zapni Options → Comms, FOIP, VR & Head Tracking → Game Telemetry. Heslo si aplikace načte sama; kdyby ne, ukáže žlutý pruh, kam ho vložit.
+en.FinishedLabel=SC Telemetry is installed and runs in the background (tray icon).%n%nIMPORTANT (Star Citizen 5.0+): in the game turn on Options → Comms, FOIP, VR & Head Tracking → Game Telemetry. The app reads the passphrase by itself; if not, a yellow bar shows where to paste it.
 
 [Tasks]
 Name: "autostart"; Description: "{cm:TaskAutostart}"

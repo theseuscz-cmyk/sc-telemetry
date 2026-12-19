@@ -15,16 +15,19 @@
 1. Stáhni `SC-Telemetry-Setup-<verze>.exe` z [Releases](../../releases) a spusť ho.
    Windows může ukázat „Systém Windows ochránil váš počítač“ (instalátor není podepsaný) →
    **Další informace → Přesto spustit**. Práva správce nejsou potřeba.
-2. Nech zaškrtnuté **Zapnout telemetrii ve hře** (a podle chuti spouštění s Windows).
-3. **Úplně zavři RSI Launcher** (i z lišty u hodin) a spusť ho znovu. Bez toho hra telemetrii nezapne.
-4. Spusť hru. Ikona v liště zezelená. Graf otevřeš klikem na ikonu; máš-li druhý monitor, otevře se na něm
+2. Podle chuti zaškrtni spouštění s Windows.
+3. *(Jen hra 4.x: nech zaškrtnutou proměnnou GRPC_CLIENT_SERVER_ENABLED a úplně restartuj RSI Launcher.)*
+4. **Od verze hry 5.0:** ve hře zapni **Options → Comms, FOIP, VR & Head Tracking → Game Telemetry**
+   (a případně si tam nech vytvořit heslo – **New Game Telemetry Passphrase**). Heslo si aplikace načte sama
+   z profilu hry; kdyby ne, ukáže žlutý pruh, kam ho z řádku **Game Telemetry Passphrase** zkopírovat.
+   Heslo zůstává jen v tvém počítači a není to heslo k účtu RSI.
+5. Spusť hru. Ikona v liště zezelená. Graf otevřeš klikem na ikonu; máš-li druhý monitor, otevře se na něm
    sám při startu hry (s jedním monitorem ne, aby nevyskočil přes hru).
 
-> ⚠️ **Aplikace stojí na telemetrii hry, kterou CIG oficiálně nedokumentuje.** Funguje na **LIVE**;
-> na **PTU** ani v nových verzích (např. **5.0**) funkčnost zaručená není – CIG ji při nasazení nové verze
-> může vypnout (na PTU 5.0 byla v 11/2026 vypnutá). Bez telemetrie se nezapisuje zůstatek, a tím ani bilance,
-> sekce a TDD přehled; nasbíraná historie zůstává k prohlížení. Aplikace to pozná a ukáže
-> „hra běží, ale telemetrie je nedostupná“.
+> ℹ️ Aplikace stojí na **oficiální Telemetry API** hry (od 5.0, [dokumentace CIG](https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/telemetry/)).
+> CIG nezaručuje zpětnou kompatibilitu mezi verzemi hry, a na **PTU** může být API vypnuté. Bez telemetrie
+> se nezapisuje zůstatek, a tím ani bilance, sekce a TDD přehled; nasbíraná historie zůstává k prohlížení.
+> Aplikace to pozná a ukáže „hra běží, ale telemetrie je nedostupná“ (a u chybějícího hesla i co s tím).
 
 - Hra může být česky i anglicky. Přijetí a dokončení kontraktu je ověřené v obou jazycích; anglický tvar
   odměny za kill (Volání do zbraně / Call to Arms) zatím ověřený není.
@@ -41,7 +44,8 @@ vítané ([Issues](../../issues) nebo Discord), chyby se budu snažit opravit, a
 nejsou zaručené – přibudou, když je budu chtít sám nebo když mi dají smysl.
 
 Kdo si to chce upravit podle sebe, může vzít zdrojáky – licence [MIT](LICENSE) to dovoluje
-(postup níže v části *Spuštění ze zdrojáků* a *Sestavení instalátoru*).
+(postup níže v části *Spuštění ze zdrojáků* a *Sestavení instalátoru*). Výjimkou jsou složky `proto/` a `gen/`:
+oficiální schéma od RSI pod jejich licencí (viz *Soubory*).
 
 ---
 
@@ -115,7 +119,8 @@ Prahy jsou na začátku `app.py` (`WIPE_MAX`, `WIPE_MIN_DROP`, `SESSION_MERGE_S`
 0. Python 3.12+: `python -m venv .venv` a `.venv\Scripts\pip install -r requirements.txt`.
    Data se pak ukládají do `data\` vedle kódu (ne do `%LOCALAPPDATA%`).
 1. Jednou: `nainstalovat-autostart.ps1` (pravý klik → Spustit v PowerShellu). Přidá aplikaci do spuštění
-   s Windows, zapne telemetrii pro RSI Launcher a aplikaci spustí. Pak restartuj RSI Launcher.
+   s Windows, zapne telemetrii pro RSI Launcher (proměnná z doby 4.x) a aplikaci spustí. Pak restartuj RSI Launcher.
+   Od 5.0 je navíc potřeba zapnout telemetrii a zadat heslo ve hře (viz Instalace, bod 4).
 2. Hotovo – stačí zapnout hru. Ruční spuštění bez lišty: `start.bat`.
 
 Test bez hry: `start.bat --mock` (falešná data, ukládá se zvlášť do `data\mock.sqlite`).
@@ -127,8 +132,10 @@ Test bez hry: `start.bat --mock` (falešná data, ukládá se zvlášť do `data
 - `logwatch.py` – čtení Game.log, `ledger.py` – párování a sekce
 - `web/index.html` – stránka s grafy, `web/tdd.html` – TDD přehled, `web/blueprints.html`, `web/resources.html`
 - `mock_server.py` – falešná hra pro testování
-- `proto/` – schéma vytažené z `StarCitizen.exe`, `gen/` – z něj vygenerovaný kód
-- `dump_proto.py` – vytažení schématu z exe (po patchi spustit znovu, viz níže)
+- `proto/` – oficiální schéma telemetrie z [Star Citizen SDK](https://github.com/cig-oss/starcitizen-sdk)
+  (`sc-5.0.4`, beze změn), `gen/` – z něj vygenerovaný kód. **Tyto dvě složky nejsou pod MIT**, ale pod licencí
+  RSI ([proto/LICENSE-RSI.txt](proto/LICENSE-RSI.txt), [proto/NOTICE-RSI.txt](proto/NOTICE-RSI.txt)).
+- `dump_proto.py` – vytažení schématu z exe (kontrola, že SDK sedí na danou verzi hry)
 - `paths.py` – kde jsou soubory aplikace a kde uživatelská data
 - `assets/commodities.json` – názvy komodit (Star Citizen Wiki API)
 - `assets/item_types.json` – typ předmětu podle názvu (kategorie blueprintů) a katalog všech vyrobitelných blueprintů,
@@ -146,7 +153,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1    # -> dist\SC-Telemetry-Set
 
 ## Po patchi hry
 
-API není oficiálně zdokumentované a může se změnit. Aplikace to hlídá sama:
+API se mezi verzemi hry může změnit (CIG vydává SDK ke každé verzi). Aplikace to hlídá sama:
 
 - **Telemetrie:** po připojení hry vytáhne schéma ze spuštěného `StarCitizen.exe` (≈1 s, výsledek se pamatuje
   v datové složce (`schema_check.json`), znovu se počítá jen po patchi) a u každého používaného údaje porovná číslo pole a typ.
@@ -163,7 +170,8 @@ Kategorie a katalog blueprintů (z `global.ini` a `Game2.dcb` hry, ~15 s) po pat
 .venv\Scripts\python item_types.py "C:\Program Files\Roberts Space Industries\StarCitizen\LIVE\Data.p4k"
 ```
 
-Když něco nesedí, obnov schéma:
+Když něco nesedí, vezmi `.proto` z odpovídajícího vydání [SDK](https://github.com/cig-oss/starcitizen-sdk/releases)
+(`crates/sc-telemetry-proto/proto/`) a přegeneruj `gen/`. Bez SDK jde schéma vytáhnout i ze hry:
 
 ```
 .venv\Scripts\python dump_proto.py "C:\Program Files\Roberts Space Industries\StarCitizen\LIVE\Bin64\StarCitizen.exe" proto

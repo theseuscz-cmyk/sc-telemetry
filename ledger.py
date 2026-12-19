@@ -54,6 +54,17 @@ def ship_name(item: str | None) -> str:
     return " ".join(parts[1:] if len(parts) > 1 and parts[0].isupper() and 3 <= len(parts[0]) <= 4 else parts)
 
 
+def locked(fn):
+    """Čtení z databáze pod zámkem: spojení sdílí tray, web i čtení Game.logu (souběh = náhodné chyby sqlite)."""
+    import functools
+
+    @functools.wraps(fn)
+    def wrap(self, *a, **k):
+        with self.lock:
+            return fn(self, *a, **k)
+    return wrap
+
+
 class Ledger:
     def __init__(self, store):
         self.store, self.db, self.lock = store, store.db, store.lock
@@ -84,6 +95,9 @@ class Ledger:
                 env TEXT NOT NULL, name TEXT NOT NULL, ts REAL NOT NULL, PRIMARY KEY (env, name));
             CREATE TABLE IF NOT EXISTS scanned_logs (env TEXT NOT NULL, file TEXT NOT NULL, PRIMARY KEY (env, file));
             CREATE TABLE IF NOT EXISTS bp_notes (key TEXT PRIMARY KEY, text TEXT NOT NULL);
+            -- co potvrzený wipe (balance.kind='wipe') smazal; wipe bez řádku tady nemá vliv na blueprinty ani náklad
+            CREATE TABLE IF NOT EXISTS wipe_scope (
+                balance_id INTEGER PRIMARY KEY, blueprints INTEGER NOT NULL, cargo INTEGER NOT NULL);
         """)
         if "trigger" not in [r[1] for r in self.db.execute("PRAGMA table_info(expeditions)")]:
             self.db.execute("ALTER TABLE expeditions ADD COLUMN trigger TEXT")  # čeká na událost z logu (start = čas nastavení)
@@ -92,6 +106,10 @@ class Ledger:
         if "manual" not in [r[1] for r in self.db.execute("PRAGMA table_info(blueprints)")]:
             # 1 = přidaný ručně (výchozí blueprinty hra do logu nezapíše); jde smazat, z logu ne
             self.db.execute("ALTER TABLE blueprints ADD COLUMN manual INTEGER NOT NULL DEFAULT 0")
+        if "ts_last" not in [r[1] for r in self.db.execute("PRAGMA table_info(blueprints)")]:
+            # poslední zisk – po wipu se blueprint získaný znovu počítá do nové epochy (ts = první zisk vůbec)
+            self.db.execute("ALTER TABLE blueprints ADD COLUMN ts_last REAL")
+            self.db.execute("UPDATE blueprints SET ts_last = ts")
         self.db.commit()
 
     # ------------------------------------------------------------ blueprinty (HUD „Received Blueprint: …“)
@@ -100,7 +118,8 @@ class Ledger:
         with self.lock:
             for name, ts in items:
                 self.db.execute("INSERT INTO blueprints(env, name, ts) VALUES (?,?,?) "
-                                "ON CONFLICT(env, name) DO UPDATE SET ts=MIN(ts, excluded.ts), manual=0", (env, name, ts))
+                                "ON CONFLICT(env, name) DO UPDATE SET ts=MIN(ts, excluded.ts), "
+                                "ts_last=MAX(COALESCE(ts_last, ts), excluded.ts), manual=0", (env, name, ts))
             self.db.commit()
 
     def bp_add_manual(self, env: str, name: str) -> bool:
@@ -108,31 +127,63 @@ class Ledger:
         name = " ".join(str(name).replace("\xa0", " ").split())[:100]
         if not name:
             return False
+        now, w = time.time(), self.wipe_ts(env, "blueprints")
         with self.lock:
-            cur = self.db.execute("INSERT OR IGNORE INTO blueprints(env, name, ts, manual) VALUES (?,?,?,1)",
-                                  (env, name, time.time()))
+            cur = self.db.execute("INSERT OR IGNORE INTO blueprints(env, name, ts, ts_last, manual) VALUES (?,?,?,?,1)",
+                                  (env, name, now, now))
+            if cur.rowcount == 0 and w:  # znám jen z doby před wipem -> do nové epochy
+                cur = self.db.execute("UPDATE blueprints SET ts_last=?, manual=1 WHERE env=? AND name=? "
+                                      "AND COALESCE(ts_last, ts) < ?", (now, env, name, w))
             self.db.commit()
             return cur.rowcount == 1
 
     def bp_delete_manual(self, env: str, name: str) -> bool:
-        """Smaže jen ručně přidaný blueprint – ty z logu zůstanou."""
+        """Smaže jen ručně přidaný blueprint – ty z logu zůstanou. Měl-li historii před wipem, vrátí se tam."""
+        w = self.wipe_ts(env, "blueprints")
         with self.lock:
-            cur = self.db.execute("DELETE FROM blueprints WHERE env=? AND name=? AND manual=1", (env, name))
+            cur = self.db.execute("UPDATE blueprints SET ts_last=ts, manual=0 WHERE env=? AND name=? AND manual=1 AND ts < ?",
+                                  (env, name, w))
+            if cur.rowcount == 0:
+                cur = self.db.execute("DELETE FROM blueprints WHERE env=? AND name=? AND manual=1", (env, name))
             self.db.commit()
             return cur.rowcount == 1
 
-    def blueprints(self, env: str) -> list:
-        """[{name, ts, type}] – type = typ předmětu ze hry (assets/item_types.json), jinak None.
+    # ------------------------------------------------------------ wipe = epocha (nic se nemaže)
+    def wipes(self, env: str) -> list:
+        """Potvrzené wipy: [{id, ts, blueprints, cargo}] (rozsah = co hráč u wipu zaškrtl)."""
+        with self.lock:
+            return [{"id": r[0], "ts": r[1], "blueprints": bool(r[2]), "cargo": bool(r[3])} for r in self.db.execute(
+                "SELECT b.id, b.ts, COALESCE(s.blueprints, 0), COALESCE(s.cargo, 0) FROM balance b "
+                "LEFT JOIN wipe_scope s ON s.balance_id = b.id WHERE b.env=? AND b.kind='wipe' ORDER BY b.ts", (env,))]
+
+    def wipe_ts(self, env: str, scope: str | None = None) -> float:
+        """Čas posledního wipu (scope = 'blueprints' / 'cargo': jen wipe, který tohle smazal), jinak 0."""
+        return max((w["ts"] for w in self.wipes(env) if scope is None or w[scope]), default=0.0)
+
+    @locked
+    def blueprints(self, env: str, before_wipe: bool = False) -> list:
+        """[{name, ts, type, manual}] – type = typ předmětu ze hry (assets/item_types.json), jinak None.
+        Po wipu jen blueprinty získané (i znovu) od wipu; before_wipe=True = stav před posledním wipem (jen čtení).
         Název „@item_Name…“ (hra neměla text) se přeloží; předpona třídy komponenty z komunitních
         překladů („Civ/1/A Gelid“) zůstane v názvu, typ se hledá bez ní."""
         t = self.item_types()
         types, keys = t.get("types", {}), t.get("keys", {})
+        w = self.wipe_ts(env, "blueprints")
         out = []
-        for name, ts, manual in self.db.execute("SELECT name, ts, manual FROM blueprints WHERE env=? ORDER BY ts DESC", (env,)):
+        rows = self.db.execute("SELECT name, ts, COALESCE(ts_last, ts), manual FROM blueprints WHERE env=?", (env,)).fetchall()
+        for name, first, last, manual in rows:
+            if before_wipe:
+                if first >= w:
+                    continue
+                ts, manual = first, 0
+            elif last < w:
+                continue
+            else:
+                ts = first if first >= w else last  # získaný znovu po wipu: datum z nové epochy
             name = keys.get(name.lower(), name) if name.startswith("@") else name
             bare = re.sub(r"^[A-Za-z]{3,4}/\d/[A-Z]\s+", "", name).lower()
             out.append({"name": name, "ts": ts, "type": types.get(bare), "manual": bool(manual)})
-        return out
+        return sorted(out, key=lambda i: -i["ts"])
 
     @classmethod
     def bp_catalog(cls) -> list:
@@ -150,6 +201,7 @@ class Ledger:
         """Názvy předmětů ze hry pro našeptávání při ručním přidání blueprintu."""
         return sorted(set(cls.item_types().get("keys", {}).values()), key=str.lower)
 
+    @locked
     def bp_notes(self) -> dict:
         """Poznámky k blueprintům: klíč = název blueprintu, u zbroje „sada varianta“ (řádek mřížky)."""
         return dict(self.db.execute("SELECT key, text FROM bp_notes"))
@@ -165,6 +217,7 @@ class Ledger:
                 self.db.execute("DELETE FROM bp_notes WHERE key=?", (key,))
             self.db.commit()
 
+    @locked
     def scanned_logs(self, env: str) -> set:
         return {r[0] for r in self.db.execute("SELECT file FROM scanned_logs WHERE env=?", (env,))}
 
@@ -213,6 +266,7 @@ class Ledger:
                 cls._item_types = {}
         return cls._item_types
 
+    @locked
     def names(self):
         """Ruční názvy mají přednost před staženými názvy komodit."""
         out = dict(self.commodity_names())
@@ -250,14 +304,16 @@ class Ledger:
         """Odpočty zakázek rafinace. Hra dobu zakázky nikam nezapisuje -> platbu najde ledger (Rafinérie: zakázka)
         a hráč k ní opíše dobu z terminálu. pending = zaplacené zakázky, ke kterým ještě doba není."""
         now = now or time.time()
+        w = self.wipe_ts(env)  # zakázky z doby před wipem už ve hře nejsou
         with self.lock:
             jobs = self.db.execute(
                 "SELECT j.id, j.ts, j.end_ts, j.note, b.diff FROM refinery_jobs j LEFT JOIN balance b ON b.id = j.balance_id "
-                "WHERE j.env=? AND j.hidden=0 AND j.end_ts > ? ORDER BY j.end_ts", (env, now - self.REFINERY_KEEP_S)).fetchall()
+                "WHERE j.env=? AND j.hidden=0 AND j.end_ts > ? AND j.ts > ? ORDER BY j.end_ts",
+                (env, now - self.REFINERY_KEEP_S, w)).fetchall()
             pend = self.db.execute(
                 "SELECT b.id, b.ts, b.diff FROM balance b WHERE b.env=? AND b.category='mining' AND b.label=? AND b.ts > ? "
                 "AND NOT EXISTS (SELECT 1 FROM refinery_jobs j WHERE j.balance_id = b.id) ORDER BY b.ts",
-                (env, HINT_LABELS["refinery_open"], now - self.REFINERY_PENDING_S)).fetchall()
+                (env, HINT_LABELS["refinery_open"], max(now - self.REFINERY_PENDING_S, w))).fetchall()
         return {"jobs": [{"id": r[0], "start": r[1], "end": r[2], "note": r[3] or "", "amount": r[4]} for r in jobs],
                 "pending": [{"balance_id": r[0], "ts": r[1], "amount": r[2]} for r in pend]}
 
@@ -306,6 +362,7 @@ class Ledger:
         return {"active": next((e for e in out if e["end"] is None), None),
                 "recent": [e for e in out if e["end"] is not None]}
 
+    @locked
     def _active_expedition(self):
         r = self.db.execute("SELECT id FROM expeditions WHERE end IS NULL AND hidden=0 ORDER BY start DESC LIMIT 1").fetchone()
         return r[0] if r else None
@@ -538,6 +595,7 @@ class Ledger:
             return self.db.execute("SELECT COUNT(*) FROM events WHERE env=? AND type=? AND ts >= ? AND ts <= ?",
                                    (env, typ, since, until or 9e12)).fetchone()[0]
 
+    @locked
     def sections(self, env: str, since: float = 0):
         """Součty po sekcích od času `since`."""
         out = {}
@@ -621,12 +679,16 @@ class Ledger:
             wo_rows = self.db.execute("SELECT id, ts, guid, note, qty FROM writeoffs WHERE env=? ORDER BY ts", (env,)).fetchall()
         timeline = [(t["ts"], 0, t) for t in trades] + \
                    [(ts, 1, {"type": "writeoff", "id": wid, "ts": ts, "guid": g, "note": note, "qty": wq})
-                    for wid, ts, g, note, wq in wo_rows]
+                    for wid, ts, g, note, wq in wo_rows] + \
+                   [(w["ts"], -1, {"type": "wipe"}) for w in self.wipes(env) if w["cargo"]]
         timeline.sort(key=lambda x: (x[0], x[1]))
 
         # FIFO: nákupy tvoří „loty“, prodeje a odpisy je spotřebovávají. Náklad čeká klidně týdny (sklad).
         lots, trips, losses = {}, [], []
         for _, _, t in timeline:
+            if t["type"] == "wipe":  # wipe smazal sklady: starý náklad se nepáruje ani neukazuje jako nevyprodaný
+                lots = {}
+                continue
             if t["type"] == "tdd_buy":
                 lots.setdefault(t["guid"], []).append(
                     {"qty": t["qty"], "unit": t["unit"] or 0, "ts": t["ts"], "kiosk": t["kiosk"], "kiosk_name": t["kiosk_name"]})
@@ -762,6 +824,7 @@ class Ledger:
             "terminals": terminals,
         }
 
+    @locked
     def unassigned_count(self, env: str, now: float | None = None) -> int:
         now = now or time.time()
         return self.db.execute(

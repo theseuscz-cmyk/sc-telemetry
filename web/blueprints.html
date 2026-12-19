@@ -103,6 +103,11 @@ function toggleTheme() { const t = document.documentElement.dataset.theme === "d
   .del:hover { color: var(--bad); background: var(--page); }
   tr:not(:hover) .del { visibility: hidden; }
   #catCard[hidden] { display: none; }
+  .wipebar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 12px; padding: 8px 12px;
+             border: 1px solid var(--axis); border-radius: 10px; font-size: 13px; color: var(--ink-2); }
+  .wipebar[hidden] { display: none; }
+  .wipebar b { color: var(--ink); }
+  .wipebar.old { border-color: var(--accent); }
   .catbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
   .catbar select { font: inherit; font-size: 13px; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--axis);
                    background: var(--page); color: var(--ink); }
@@ -141,6 +146,7 @@ function toggleTheme() { const t = document.documentElement.dataset.theme === "d
     </div>
     <div class="recent" id="recent" style="margin-top:8px"></div>
   </section>
+  <div class="wipebar" id="wipeBar" hidden></div>
   <section class="card" id="catCard" hidden>
     <div class="catbar">
       <h2 data-i18n="bp.catH" style="margin:0">Katalog blueprintů ze hry</h2>
@@ -179,7 +185,7 @@ const catOf = i => ((i.type && TYPE_CATS.find(([, rx]) => rx.test(i.type)))
   || CATS.find(([, rx]) => rx.test(i.name)) || ["other"])[0];
 // mřížka zbroje jen pro díly zbroje (lodní součástka „… Core …“ do ní nepatří)
 const armorMatch = i => (!i.type || /Armor|Helmet|Utility/.test(i.type)) && i.name.match(ARMOR);
-let items = [], notes = {}, last = "", editing = null, envNow = null;
+let items = [], notes = {}, last = "", editing = null, envNow = null, before = false, wipe = null;
 const post = body => fetch("/api/blueprints", {method: "POST", headers: {"Content-Type": "application/json"},
                                                body: JSON.stringify({env: envNow, ...body})});
 const delBtn = i => i.manual ? `<span class="del" data-del="${esc(i.name)}" title="${esc(t("bp.del"))}">×</span>` : "";
@@ -205,10 +211,11 @@ function hl(s, q) {
 
 async function load() {
   if (editing !== null) return;
-  const d = await (await fetch("/api/blueprints")).json();
+  const d = await (await fetch("/api/blueprints" + (before ? "?before=1" : ""))).json();
   syncLang(d.lang);
-  const key = JSON.stringify([d.items, d.notes]);
-  envNow = d.env;
+  const key = JSON.stringify([d.items, d.notes, d.wipe, d.before]);
+  envNow = d.env; wipe = d.wipe; before = d.before;
+  drawWipe();
   if (key !== last && editing === null) { last = key; items = d.items; notes = d.notes || {}; draw(); drawCatalog(); }
 }
 
@@ -312,6 +319,25 @@ async function addOne() {
   addIn.focus();
 }
 document.getElementById("addOk").onclick = addOne;
+// wipe = nová epocha: ukazují se blueprinty od wipu, „Před wipem“ = starší stav (jen prohlížení)
+function drawWipe() {
+  const bar = document.getElementById("wipeBar");
+  bar.hidden = !wipe;
+  for (const id of ["addBtn", "catBtn"]) document.getElementById(id).disabled = before;
+  if (before) { document.getElementById("addRow").classList.remove("on"); document.getElementById("catCard").hidden = true; }
+  if (!wipe) return;
+  bar.classList.toggle("old", before);
+  bar.innerHTML = `<span>${t(before ? "bp.wipeOld" : "bp.wipeNow", {when: day(wipe.ts), n: wipe.before_count})}</span>`
+    + `<button class="add" id="wipeToggle">${t(before ? "bp.wipeShowNow" : "bp.wipeShowOld")}</button>`
+    + `<button class="add" id="wipeUndo">${t("bp.wipeUndo")}</button>`;
+  document.getElementById("wipeToggle").onclick = () => { before = !before; last = ""; load(); };
+  document.getElementById("wipeUndo").onclick = async () => {
+    if (!confirm(t("bp.wipeUndoConfirm", {when: day(wipe.ts)}))) return;
+    await fetch("/api/wipe", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id: wipe.id, wipe: false})});
+    before = false; last = ""; load();
+  };
+}
+
 // katalog: všechny vyrobitelné blueprinty ze hry (Game2.dcb) bez těch, které už máš -> zaškrtnout a přidat
 let catalog = null;
 const picked = new Set();
