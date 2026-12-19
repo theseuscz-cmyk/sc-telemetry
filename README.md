@@ -33,7 +33,17 @@ A small Windows tray app that tracks your **aUEC balance** from the game's local
 - **blueprints** (`/blueprinty`): every blueprint you received, read from the log incl. older log backups;
   armour as a set × piece grid, the rest by the game's own item type (ship weapons, components, mining…),
   with your own notes; anything missing from the log (older or deleted logs) can be added by hand or ticked
-  off in a catalog of every craftable blueprint in the game
+  off in a catalog of every craftable blueprint in the game; **recipes** for every blueprint (slots, resources
+  in SCU, minimum quality, what the resource quality changes on the item, craft time) and a **crafting plan**
+  that adds up the resources you need. After a game patch the app re-reads catalog and recipes from your own
+  game files; a recipe can also be edited by hand
+- **bug reports** (`/reporty`): press **Pause** in the game – the app beeps and saves what happened around that
+  moment: a Game.log excerpt (5 min before, 30 s after) with your character name, GEID and account replaced, a
+  summary (build, shard, game notifications, errors, disconnects) and a timeline from telemetry (location, ship,
+  quantum travel, tracked contract, events; with *Game Telemetry Debug Info* on also ping and server FPS).
+  Then fill in a form laid out like the Issue Council (category, title, steps, what happened, expected,
+  workaround) with live character counters, and copy it field by field. Nothing is sent anywhere – you submit
+  it yourself. The shortcut can be changed on the page
 - **resources** (`/suroviny`): your own notes on where to find what
 - dark / light theme, **English / Czech** UI, opens on your second monitor when the game starts
   (single monitor: click the tray icon); cards that aren't in use fold into buttons

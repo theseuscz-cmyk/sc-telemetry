@@ -1,0 +1,673 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-i18n="rep.pageTitle">Reporty chyb – SC Telemetry</title>
+<script src="/i18n.js"></script>
+<script>/* motiv: uložená volba, jinak tmavý (stránka běží vedle hry) */
+document.documentElement.dataset.theme = localStorage.getItem("theme") || "dark";
+function toggleTheme() { const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = t; localStorage.setItem("theme", t); }
+</script>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f9; --surface: #ffffff;
+    --ink: #191919; --ink-2: #666666;
+    --grid: #e7e7e7; --axis: #c2c2c2;
+    --ring: rgba(11,11,11,0.10);
+    --accent: #257de0; --bad: #dc3c3d; --good: #0aac23; --warn: #c97a00;
+    --sel: rgba(37,125,224,0.08);
+    --warn-bg: #fff6e0; --warn-line: #e6b54a;
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface: #191919;
+    --ink: #efefef; --ink-2: #9c9c9c;
+    --grid: #303030; --axis: #474747;
+    --ring: rgba(255,255,255,0.10);
+    --accent: #338ced; --bad: #eb6263; --good: #3cc35a; --warn: #f0a733;
+    --sel: rgba(51,140,237,0.16);
+    --warn-bg: #2a2210; --warn-line: #7a5a14;
+  }
+  * { box-sizing: border-box; }
+  button.theme, button.lang { font: inherit; font-size: 14px; line-height: 1; cursor: pointer; border: 1px solid var(--axis);
+                 border-radius: 8px; padding: 4px 8px; background: var(--surface); color: var(--ink); }
+  button.theme:hover, button.lang:hover { background: var(--grid); }
+  :root[data-theme="dark"] button.theme::before { content: "☀"; }
+  :root:not([data-theme="dark"]) button.theme::before { content: "☾"; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1400px; margin: 0 auto; padding: 14px 20px 20px; }
+  header { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  h1 { font-size: 20px; margin: 0; font-weight: 600; }
+  a.back { color: var(--ink-2); text-decoration: none; font-size: 13px; border: 1px solid var(--axis); border-radius: 8px; padding: 3px 10px; }
+  a.back:hover { background: var(--grid); }
+  a { color: var(--accent); }
+  .hint { color: var(--ink-2); font-size: 12px; }
+  kbd { font: 12px ui-monospace, monospace; border: 1px solid var(--axis); border-bottom-width: 2px; border-radius: 5px; padding: 0 5px; background: var(--surface); }
+  .card { background: var(--surface); border: 1px solid var(--ring); border-radius: 12px; padding: 12px 16px; margin-top: 12px; }
+  .card h2 { font-size: 15px; margin: 0 0 8px; font-weight: 600; }
+  .card h3 { font-size: 13px; margin: 12px 0 4px; font-weight: 600; color: var(--ink-2); }
+  /* nahoře vedle sebe seznam + kontext ze hry, pod nimi formulář přes celou šířku */
+  .layout { display: grid; grid-template-columns: minmax(280px, 1fr) minmax(0, 2fr); grid-template-areas: "list ctx" "form form";
+            gap: 12px; align-items: start; }
+  .layout > .listcard { grid-area: list; } .layout > .ctx { grid-area: ctx; } .layout > #editor { grid-area: form; }
+  .listcard .list { max-height: 340px; overflow: auto; }
+  @media (max-width: 900px) { .layout { grid-template-columns: 1fr; grid-template-areas: "list" "ctx" "form"; } }
+  input, textarea, select { font: inherit; font-size: 14px; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--axis);
+                            background: var(--page); color: var(--ink); width: 100%; }
+  textarea { resize: vertical; min-height: 70px; }
+  input:focus, textarea:focus, select:focus { outline: none; border-color: var(--accent); }
+  .btn { font: inherit; font-size: 13px; cursor: pointer; border-radius: 8px; padding: 5px 12px; border: 1px solid var(--axis);
+         background: var(--surface); color: var(--ink); white-space: nowrap; }
+  .btn:hover { background: var(--grid); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary:hover { filter: brightness(1.1); }
+  .btn.small { font-size: 12px; padding: 2px 8px; }
+  .btn.danger:hover { color: var(--bad); }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .list { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+  .item { border: 1px solid var(--grid); border-radius: 10px; padding: 6px 10px; cursor: pointer; }
+  .item:hover { background: var(--grid); }
+  .item.sel { border-color: var(--accent); background: var(--sel); }
+  .item .t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .m { color: var(--ink-2); font-size: 12px; }
+  .tag { font-size: 11px; border: 1px solid var(--axis); border-radius: 6px; padding: 0 5px; margin-left: 4px; }
+  .tag.done { border-color: var(--good); color: var(--good); }
+  .tag.wait { border-color: var(--warn); color: var(--warn); }
+  .field { margin-top: 12px; }
+  .field label.name { font-weight: 600; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .field .help { color: var(--ink-2); font-size: 12px; margin: 1px 0 4px; }
+  .field .help i { color: var(--ink); font-style: normal; opacity: 0.8; }
+  .cnt { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--good); font-weight: 400; white-space: nowrap; }
+  .cnt.near { color: var(--warn); } .cnt.over { color: var(--bad); font-weight: 600; }
+  .step { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto auto; gap: 6px; align-items: center; margin-top: 4px; }
+  .step .n { color: var(--ink-2); text-align: right; font-variant-numeric: tabular-nums; }
+  .step .tools { display: flex; gap: 2px; }
+  .step .tools button { font: inherit; font-size: 12px; border: 0; background: none; color: var(--ink-2); cursor: pointer; padding: 2px 5px; border-radius: 6px; }
+  .step .tools button:hover { background: var(--grid); color: var(--ink); }
+  .note { background: var(--warn-bg); border: 1px solid var(--warn-line); border-radius: 10px; padding: 8px 12px; font-size: 13px; }
+  .facts { max-width: 720px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px 10px; font-size: 13px; align-items: center; }
+  .facts .k { color: var(--ink-2); }
+  .facts .v { font-family: ui-monospace, monospace; font-size: 12px; overflow-wrap: anywhere; }
+  .seq { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; position: sticky; bottom: 0; background: var(--surface);
+         padding: 10px 0 2px; border-top: 1px solid var(--grid); margin-top: 14px; }
+  .seq .next { font-size: 13px; color: var(--ink-2); }
+  .seq .next b { color: var(--ink); }
+  .copied { outline: 2px solid var(--good); }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  td { padding: 3px 6px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+  td.time { white-space: nowrap; color: var(--ink-2); font-variant-numeric: tabular-nums; width: 1%; }
+  td.chg b { font-weight: 600; }
+  .scroll { max-height: 340px; overflow: auto; }
+  .empty { color: var(--ink-2); padding: 24px 0; text-align: center; }
+  details summary { cursor: pointer; font-weight: 600; font-size: 13px; margin-top: 10px; }
+  .sev { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; font-size: 12px; margin-top: 4px; }
+  .sev b { white-space: nowrap; }
+  pre.log { font: 11px/1.35 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 420px; overflow: auto;
+            background: var(--page); border: 1px solid var(--grid); border-radius: 8px; padding: 6px 8px; margin: 6px 0 0; }
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; }
+  .chips button { font: inherit; font-size: 12px; cursor: pointer; border: 1px solid var(--axis); border-radius: 7px;
+                  padding: 3px 9px; background: var(--page); color: var(--ink); }
+  .chips button:hover { background: var(--grid); }
+  .chips button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .chips button .cs { color: var(--ink-2); }
+  .chips button.on .cs { color: rgba(255,255,255,0.8); }
+  /* rámečky (průvodce): otevřený je vždy jen jeden, zavřené ukazují stav a náhled */
+  .field[data-k] { border: 1px solid var(--grid); border-radius: 10px; padding: 7px 12px; margin-top: 8px; }
+  .field[data-k].open { border-color: var(--accent); }
+  .field[data-k] > label.name { cursor: pointer; user-select: none; }
+  .field[data-k]:not(.open) > .fbody { display: none; }
+  .field[data-k] .num { display: inline-block; min-width: 22px; height: 22px; line-height: 20px; text-align: center; border-radius: 50%;
+                        border: 1px solid var(--axis); font-size: 12px; margin-right: 8px; color: var(--ink-2); }
+  .field[data-k].filled .num { border-color: var(--good); color: var(--good); }
+  .field[data-k].open .num { border-color: var(--accent); background: var(--accent); color: #fff; }
+  .field[data-k] .lhs > span[data-i18n] { white-space: nowrap; }
+  .field[data-k] .lhs { display: flex; align-items: center; min-width: 0; flex: 1; }
+  .field[data-k] .fsum { color: var(--ink-2); font-weight: 400; font-size: 13px; margin-left: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .field[data-k].open .fsum { display: none; }
+  .fbody { margin-top: 4px; }
+  .fnext { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+  .sub { font-weight: 600; margin-top: 10px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <a class="back" href="/" data-i18n="tdd.back">← Bilance</a>
+    <h1 data-i18n="rep.h1">Reporty chyb</h1>
+    <button class="theme" onclick="toggleTheme()" title="Přepnout světlý / tmavý režim" data-i18n-title="theme.title"></button>
+    <button class="lang" onclick="toggleLang()" title="Switch to English" data-i18n="lang.btn" data-i18n-title="lang.btnTitle">EN</button>
+    <span class="hint" id="topHint"></span>
+    <button class="btn small" id="hkBtn" data-i18n="rep.hk.change">Změnit zkratku</button>
+    <span class="hint" id="hkMsg"></span>
+  </header>
+
+  <div class="layout">
+    <!-- seznam -->
+    <section class="card listcard">
+      <h2 data-i18n="rep.list">Zachycené chyby</h2>
+      <div class="row">
+        <button class="btn primary" id="newNow" data-i18n="rep.newNow">+ Nový report teď</button>
+      </div>
+      <div class="row" style="margin-top:6px">
+        <input type="datetime-local" id="pastTs" style="width:auto;flex:1">
+        <button class="btn" id="newPast" data-i18n="rep.newPast">+ Z času</button>
+      </div>
+      <div class="hint" data-i18n="rep.pastHint">Zapomněl(a) jsi zmáčknout zkratku? Zadej, kdy se to stalo (log ze hry ještě musí existovat).</div>
+      <div class="list" id="list"></div>
+    </section>
+
+    <!-- formulář -->
+    <section class="card" id="editor">
+      <div class="empty" id="noSel" data-i18n="rep.noSel">Vyber report vlevo, nebo ve hře zmáčkni zkratku.</div>
+      <div id="form" hidden>
+        <div class="note">
+          <b data-i18n="rep.searchFirst">Nejdřív hledej.</b>
+          <span data-i18n="rep.searchFirstText">Když už stejný problém v Issue Council je, je lepší ho potvrdit (Contribute) a přidat svoje podklady než zakládat nový.</span>
+          <a href="https://issue-council.robertsspaceindustries.com/projects/STAR-CITIZEN/issues" target="_blank" rel="noopener" data-i18n="rep.openIC">Otevřít Issue Council ↗</a>
+        </div>
+
+        <h3 data-i18n="rep.auto">Vyplněno samo – v IC vyber totéž</h3>
+        <div class="facts" id="facts"></div>
+
+        <div class="field" data-k="category">
+          <label class="name"><span data-i18n="rep.f.category">Issue category</span><span class="cnt" id="catSel"></span></label>
+          <div class="help" data-i18n="rep.h.category"></div>
+          <div class="chips" id="cats"></div>
+        </div>
+
+        <div class="field" data-f="title" data-k="title">
+          <label class="name"><span data-i18n="rep.f.title">Title</span><span class="cnt"></span></label>
+          <div class="help" data-i18n-html="rep.h.title"></div>
+          <input id="f_title" autocomplete="off">
+        </div>
+
+        <div class="field" data-f="steps" data-k="steps">
+          <label class="name"><span data-i18n="rep.f.steps">Steps to reproduce</span><span class="cnt" id="stepsCnt"></span></label>
+          <div class="help" data-i18n-html="rep.h.steps"></div>
+          <div id="steps"></div>
+          <button class="btn small" id="addStep" style="margin-top:6px" data-i18n="rep.addStep">+ krok</button>
+        </div>
+
+        <div class="field" data-f="happened" data-k="happened">
+          <label class="name"><span data-i18n="rep.f.happened">What happened</span><span class="cnt"></span></label>
+          <div class="help" data-i18n-html="rep.h.happened"></div>
+          <textarea id="f_happened" rows="5"></textarea>
+        </div>
+
+        <div class="field" data-f="expected" data-k="expected">
+          <label class="name"><span data-i18n="rep.f.expected">Expected result</span><span class="cnt"></span></label>
+          <div class="help" data-i18n-html="rep.h.expected"></div>
+          <textarea id="f_expected" rows="3"></textarea>
+        </div>
+
+        <div class="field" data-f="workaround" data-k="workaround">
+          <label class="name"><span data-i18n="rep.f.workaround">Workaround</span><span class="cnt"></span></label>
+          <div class="help" data-i18n-html="rep.h.workaround"></div>
+          <textarea id="f_workaround" rows="2"></textarea>
+        </div>
+
+        <div class="field" data-k="severity">
+          <label class="name"><span data-i18n="rep.f.severity">Závažnost (orientačně)</span></label>
+          <select id="f_severity">
+            <option value="" data-i18n="rep.sev.none">— vyber —</option>
+            <option value="critical" data-i18n="rep.sev.critical">Kritická – nedá se hrát</option>
+            <option value="major" data-i18n="rep.sev.major">Vážná – hraní výrazně omezuje</option>
+            <option value="moderate" data-i18n="rep.sev.moderate">Střední – vadí, ale dá se obejít</option>
+            <option value="minor" data-i18n="rep.sev.minor">Drobná – kosmetická / málokdy</option>
+          </select>
+          <details>
+            <summary data-i18n="rep.sevGuide">Jak zvolit závažnost</summary>
+            <div class="sev">
+              <b data-i18n="rep.sev.critical">Kritická</b><span data-i18n="rep.sevEx.critical"></span>
+              <b data-i18n="rep.sev.major">Vážná</b><span data-i18n="rep.sevEx.major"></span>
+              <b data-i18n="rep.sev.moderate">Střední</b><span data-i18n="rep.sevEx.moderate"></span>
+              <b data-i18n="rep.sev.minor">Drobná</b><span data-i18n="rep.sevEx.minor"></span>
+            </div>
+            <div class="hint" data-i18n="rep.sevNote">Názvy úrovní v IC se můžou lišit – vyber tu nejbližší.</div>
+          </details>
+          <div class="sub" data-i18n="rep.f.notes">Moje poznámky (do IC nejdou)</div>
+          <textarea id="f_notes" rows="2"></textarea>
+        </div>
+
+        <div class="seq">
+          <button class="btn primary" id="seqBtn" data-i18n="rep.seq">Kopírovat postupně</button>
+          <span class="next" id="seqNext"></span>
+          <span style="flex:1"></span>
+          <button class="btn" id="copyAll" data-i18n="rep.copyAll">Kopírovat vše jako text</button>
+          <button class="btn" id="export" data-i18n="rep.export">Uložit do Dokumentů</button>
+          <button class="btn" id="done"></button>
+          <button class="btn danger" id="del" data-i18n="rep.delete">Smazat</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- kontext ze hry -->
+    <section class="card ctx" id="ctx" hidden>
+      <h2 data-i18n="rep.ctx">Co se dělo ve hře</h2>
+      <div class="hint" id="ctxWait"></div>
+      <div id="ctxBody"></div>
+    </section>
+  </div>
+</main>
+
+<script>
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const post = (url, body) => fetch(url, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+let items = [], limits = {}, hotkey = {}, hkCapture = false, cur = null, saveTimer = null, seqIdx = 0, ctxFor = null;
+const TEXT_FIELDS = ["title", "happened", "expected", "workaround"];
+
+function fmtTime(ts, opts = {}) {
+  return new Date(ts * 1000).toLocaleString(locale(), {day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit", ...opts});
+}
+const utc = ts => new Date(ts * 1000).toISOString().replace("T", " ").slice(0, 19) + " UTC";
+
+/* data-i18n-html: nápovědy s <i>příkladem</i> (texty jsou naše, ne od uživatele) */
+function applyHtml() { for (const e of document.querySelectorAll("[data-i18n-html]")) e.innerHTML = t(e.dataset.i18nHtml); }
+function onLangChange() { applyHtml(); topHint(); drawList(); if (cur) { drawCats(); drawFrames(); drawFacts(); drawSteps(); drawCounters(); drawSeq(); drawDone(); drawCtx(true); } }
+function topHint() {
+  const el = document.getElementById("topHint");
+  document.getElementById("hkBtn").hidden = !hotkey.label;
+  if (!hotkey.label) { el.textContent = t("rep.hk.noTray"); return; }
+  el.innerHTML = t("rep.hint", {key: `<kbd>${esc(hotkey.label)}</kbd>`})
+    + (hotkey.active ? "" : ` <b style="color:var(--bad)">${t("rep.hk.inactive")}</b>`);
+}
+
+/* ---------- změna zkratky: klik, pak zmáčknout kombinaci ---------- */
+const VK = code => {
+  let m;
+  if ((m = /^F(\d{1,2})$/.exec(code)) && +m[1] <= 24) return 0x6F + +m[1];
+  if ((m = /^Key([A-Z])$/.exec(code))) return m[1].charCodeAt(0);
+  if ((m = /^Digit(\d)$/.exec(code))) return 0x30 + +m[1];
+  if ((m = /^Numpad(\d)$/.exec(code))) return 0x60 + +m[1];
+  return {Pause: 0x13, ScrollLock: 0x91, Insert: 0x2D, Delete: 0x2E, Home: 0x24, End: 0x23, PageUp: 0x21, PageDown: 0x22,
+          Backquote: 0xC0, Minus: 0xBD, Equal: 0xBB, BracketLeft: 0xDB, BracketRight: 0xDD, Backslash: 0xDC,
+          Semicolon: 0xBA, Quote: 0xDE, Comma: 0xBC, Period: 0xBE, Slash: 0xBF,
+          NumpadMultiply: 0x6A, NumpadAdd: 0x6B, NumpadSubtract: 0x6D, NumpadDecimal: 0x6E, NumpadDivide: 0x6F}[code];
+};
+function hkMode(on) {
+  hkCapture = on;
+  const b = document.getElementById("hkBtn");
+  b.textContent = on ? t("rep.hk.press") : t("rep.hk.change");
+  b.classList.toggle("primary", on);
+}
+document.getElementById("hkBtn").onclick = () => { hkMode(!hkCapture); document.getElementById("hkMsg").textContent = ""; };
+document.addEventListener("keydown", async e => {
+  if (!hkCapture) return;
+  e.preventDefault(); e.stopPropagation();
+  if (e.key === "Escape") { hkMode(false); return; }
+  if (["Control", "Shift", "Alt", "Meta", "AltGraph"].includes(e.key)) return;  // čekat na hlavní klávesu
+  const vk = VK(e.code), msg = document.getElementById("hkMsg");
+  const mods = (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.shiftKey ? 4 : 0);
+  hkMode(false);
+  if (!vk) { msg.textContent = t("rep.hk.badKey"); return; }
+  const r = await (await post("/api/hotkey", {mods, vk})).json();
+  if (r.hotkey) hotkey = r.hotkey;
+  msg.textContent = r.ok ? t("rep.hk.ok", {key: hotkey.label}) : r.error === 1409 ? t("rep.hk.taken") : t("rep.hk.invalid");
+  topHint();
+}, true);
+
+async function loadList() {
+  const d = await (await fetch("/api/reports")).json();
+  items = d.items; limits = d.limits; hotkey = d.hotkey;
+  if (syncLang(d.lang)) onLangChange();
+  topHint(); drawList();
+  if (cur) {
+    const it = items.find(i => i.id === cur.id);
+    if (!it) { cur = null; showEditor(); }
+    else if (it.log_ready && !cur.log_ready) await openReport(cur.id, true);  // log se právě dopsal -> doplnit kontext
+  }
+}
+
+function drawList() {
+  const box = document.getElementById("list");
+  if (!items.length) { box.innerHTML = `<div class="empty">${t("rep.none", {key: esc(hotkey.label || "–")})}</div>`; return; }
+  box.innerHTML = items.map(i => `<div class="item${cur && cur.id === i.id ? " sel" : ""}" data-id="${esc(i.id)}">
+      <div class="t">${esc(i.title) || `<span class="hint">${t("rep.untitled")}</span>`}</div>
+      <div class="m">${fmtTime(i.ts)} · ${esc(i.env || "?")}
+        ${i.status === "done" ? `<span class="tag done">${t("rep.tag.done")}</span>` : ""}
+        ${!i.log_ready ? `<span class="tag wait">${t("rep.tag.wait")}</span>` : ""}</div></div>`).join("");
+  box.querySelectorAll(".item").forEach(e => e.onclick = () => openReport(e.dataset.id));
+}
+
+async function openReport(id, keepForm = false) {
+  const r = await (await fetch(`/api/reports/${id}`)).json();
+  if (keepForm && cur && cur.id === id) { r.fields = cur.fields; }  // rozepsaný text nepřepisovat
+  cur = r;
+  if (!keepForm) seqIdx = 0;
+  showEditor(); drawList();
+  if (!keepForm) { fillForm(); openK = firstOpen(); }
+  drawFacts(); drawCounters(); drawSeq(); drawDone(); drawCtx(true); drawFrames();
+}
+
+function showEditor() {
+  document.getElementById("noSel").hidden = !!cur;
+  document.getElementById("form").hidden = !cur;
+  document.getElementById("ctx").hidden = !cur;
+}
+
+/* kategorie přesně podle Issue Council (12/2026) – nepřekládat, ať jdou najít jedna k jedné */
+const IC_CATEGORIES = ["AI Behavior", "Anticheat", "Arena Commander", "Characters/Animation", "Commodity Trading", "Crafting",
+  "Creatures / Fauna", "Death / Respawning", "Desynchronization", "Docking", "Dynamic Weather", "Engineering Gameplay",
+  "Experimental VR", "Exploit / Account Issue", "Foliage / Flora", "FPS Weapons and Gadgets", "Freight Elevators", "Game Audio",
+  "General UI", "Graphics / Game Client Framerate", "Haptics", "Hauling", "Injuries / Medical Gameplay", "Instancing", "Inventory",
+  "Item Recovery - Ship Loadouts", "Keybinds and Controls", "Landing Services", "Law System and Criminality", "Loadout Manager",
+  "Localization", "Locations and Environments", "Login and Disconnect Errors", "Long Term Persistence",
+  "Mining, Refining, and Harvesting", "Mission and Event Rewards", "mobiGlas", "Object dropping / spawning and cleanup", "Other",
+  "Persistent Universe Missions", "Personal Hangars", "Props", "Quantum Travel / Jump Points", "Refueling", "Reputation",
+  "Salvage and Repair", "Ship UI", "Ships and Vehicles", "Terminals/Kiosks", "Transport", "VOIP / FOIP"];
+/* ---------- rámečky průvodce ---------- */
+const FRAMES = ["category", "title", "steps", "happened", "expected", "workaround", "severity"];
+const REQUIRED = ["category", "title", "steps", "happened", "expected"];
+let openK = null;
+function buildFrames() {
+  FRAMES.forEach((k, i) => {
+    const f = document.querySelector(`.field[data-k="${k}"]`), lab = f.querySelector("label.name");
+    const body = document.createElement("div"); body.className = "fbody";
+    [...f.children].filter(c => c !== lab).forEach(c => body.appendChild(c));
+    const nav = document.createElement("div"); nav.className = "fnext";
+    nav.innerHTML = i < FRAMES.length - 1 ? `<button class="btn small primary" type="button" data-i18n="rep.next">Další →</button>`
+                                          : `<button class="btn small" type="button" data-i18n="rep.closeFrame">Hotovo</button>`;
+    nav.querySelector("button").onclick = () => openFrame(FRAMES[i + 1] || null);
+    body.appendChild(nav);
+    f.appendChild(body);
+    // hlavička: číslo + název + náhled vlevo, počítadlo vpravo
+    const name = lab.firstElementChild, lhs = document.createElement("span"); lhs.className = "lhs";
+    lhs.innerHTML = `<span class="num">${i + 1}</span>`; lhs.appendChild(name);
+    const sum = document.createElement("span"); sum.className = "fsum"; lhs.appendChild(sum);
+    lab.prepend(lhs);
+    lab.onclick = e => { e.preventDefault(); openFrame(openK === k ? null : k); };
+  });
+  applyI18n(document.getElementById("form"));
+}
+function isFilled(k) {
+  const f = cur.fields;
+  if (k === "steps") return f.steps.some(x => x.trim());
+  if (k === "severity") return !!f.severity;
+  return !!(f[k] || "").trim();
+}
+function frameSummary(k) {
+  const f = cur.fields;
+  if (k === "steps") { const n = f.steps.filter(x => x.trim()).length; return n ? t("rep.stepsShort", {n}) + " – " + f.steps.find(x => x.trim()) : ""; }
+  if (k === "severity") { const o = document.querySelector(`#f_severity option[value="${f.severity}"]`); return f.severity && o ? o.textContent : ""; }
+  if (k === "workaround" && !(f.workaround || "").trim()) return t("rep.optional");
+  return (f[k] || "").replace(/\s+/g, " ");
+}
+function drawFrames() {
+  if (!cur) return;
+  for (const k of FRAMES) {
+    const el = document.querySelector(`.field[data-k="${k}"]`);
+    el.classList.toggle("open", openK === k);
+    el.classList.toggle("filled", isFilled(k));
+    el.querySelector(".fsum").textContent = frameSummary(k);
+  }
+}
+function openFrame(k) {
+  openK = k; drawFrames();
+  if (!k) return;
+  const el = document.querySelector(`.field[data-k="${k}"]`);
+  const inp = el.querySelector("input:not([type=checkbox]), textarea, select");
+  if (inp && k !== "category") { inp.focus(); if (inp.setSelectionRange && inp.value) inp.setSelectionRange(inp.value.length, inp.value.length); }
+  el.scrollIntoView({block: "nearest", behavior: "smooth"});
+}
+const firstOpen = () => REQUIRED.find(k => !isFilled(k)) || null;
+
+/* český překlad jen do závorky – vybírá se a kopíruje vždy anglický název z IC */
+const CAT_CS = {"AI Behavior": "chování AI", "Anticheat": "anticheat", "Arena Commander": "Arena Commander",
+  "Characters/Animation": "postavy / animace", "Commodity Trading": "obchod s komoditami", "Crafting": "výroba",
+  "Creatures / Fauna": "tvorové / fauna", "Death / Respawning": "smrt / respawn", "Desynchronization": "desynchronizace",
+  "Docking": "dokování", "Dynamic Weather": "dynamické počasí", "Engineering Gameplay": "inženýrství",
+  "Experimental VR": "experimentální VR", "Exploit / Account Issue": "exploit / problém s účtem", "Foliage / Flora": "vegetace / flóra",
+  "FPS Weapons and Gadgets": "ruční zbraně a gadgety", "Freight Elevators": "nákladní výtahy", "Game Audio": "zvuk",
+  "General UI": "obecné rozhraní", "Graphics / Game Client Framerate": "grafika / FPS klienta", "Haptics": "haptika",
+  "Hauling": "přeprava nákladu", "Injuries / Medical Gameplay": "zranění / medicína", "Instancing": "instance",
+  "Inventory": "inventář", "Item Recovery - Ship Loadouts": "obnova věcí – vybavení lodí", "Keybinds and Controls": "ovládání a klávesy",
+  "Landing Services": "přistávací služby", "Law System and Criminality": "zákon a kriminalita", "Loadout Manager": "správa vybavení",
+  "Localization": "lokalizace / překlad", "Locations and Environments": "lokace a prostředí",
+  "Login and Disconnect Errors": "přihlášení a odpojení", "Long Term Persistence": "dlouhodobá perzistence",
+  "Mining, Refining, and Harvesting": "těžba, rafinace a sběr", "Mission and Event Rewards": "odměny za mise a eventy",
+  "mobiGlas": "mobiGlas", "Object dropping / spawning and cleanup": "pokládání / spawn a úklid objektů", "Other": "ostatní",
+  "Persistent Universe Missions": "mise v PU – kontrakty", "Personal Hangars": "osobní hangáry", "Props": "rekvizity / objekty",
+  "Quantum Travel / Jump Points": "kvantový skok / skokové body", "Refueling": "tankování", "Reputation": "reputace",
+  "Salvage and Repair": "salvage a opravy", "Ship UI": "rozhraní lodi", "Ships and Vehicles": "lodě a vozidla",
+  "Terminals/Kiosks": "terminály / kiosky", "Transport": "doprava – vlaky, výtahy…", "VOIP / FOIP": "VOIP / FOIP"};
+const catLabel = c => LANG === "cs" && CAT_CS[c] && CAT_CS[c] !== c ? `${esc(c)} <span class="cs">(${esc(CAT_CS[c])})</span>` : esc(c);
+function drawCats() {
+  const box = document.getElementById("cats"), sel = cur.fields.category || "";
+  box.innerHTML = IC_CATEGORIES.map(c => `<button type="button" data-c="${esc(c)}" class="${c === sel ? "on" : ""}">${catLabel(c)}</button>`).join("");
+  box.querySelectorAll("button").forEach(b => b.onclick = () => {
+    cur.fields.category = cur.fields.category === b.dataset.c ? "" : b.dataset.c;
+    drawCats(); queueSave();
+    if (cur.fields.category) openFrame("title"); else drawFrames();  // výběr potvrzen -> další rámeček
+  });
+  document.getElementById("catSel").textContent = "";  // vybraná kategorie je v náhledu hlavičky
+}
+
+function fillForm() {
+  drawCats();
+  for (const k of TEXT_FIELDS) document.getElementById("f_" + k).value = cur.fields[k] || "";
+  document.getElementById("f_severity").value = cur.fields.severity || "";
+  document.getElementById("f_notes").value = cur.fields.notes || "";
+  if (!cur.fields.steps || !cur.fields.steps.length) cur.fields.steps = [""];
+  drawSteps();
+}
+
+/* ---------- automaticky vyplněné údaje ---------- */
+function drawFacts() {
+  const s = cur.summary || {};
+  const rows = [
+    [t("rep.fact.time"), utc(cur.ts)],
+    [t("rep.fact.env"), cur.env || "?"],
+    [t("rep.fact.build"), s.version ? `${s.version} (${s.branch || "?"}, CL ${s.changelist || "?"})` : (cur.log_ready ? "?" : t("rep.waitShort"))],
+    [t("rep.fact.shard"), (cur.at && cur.at.state && cur.at.state.shard) || s.shard || (cur.log_ready ? "?" : t("rep.waitShort"))],
+  ];
+  const st = (cur.at && cur.at.state) || {}, pf = (cur.at && cur.at.perf) || {};
+  if (st.location) rows.push([t("rep.fact.loc"), st.location + (st.armistice ? " · " + t("rep.tl.k.armistice") : "")]);
+  if (st.ship) rows.push([t("rep.fact.ship"), st.ship]);
+  const perf = [];
+  if ("server_fps" in pf) perf.push(`server ${pf.server_fps} fps (max ${pf.server_frame_max_ms} ms)`);
+  if ("ping_ms" in pf) perf.push(`ping ${pf.ping_ms} ms` + (pf.loss_pct ? `, loss ${pf.loss_pct} %` : ""));
+  if ("client_fps" in pf) perf.push(`client ${pf.client_fps} fps`);
+  if (perf.length) rows.push([t("rep.fact.perf"), perf.join(" · ")]);
+  document.getElementById("facts").innerHTML = rows.map(([k, v], i) =>
+    `<span class="k">${esc(k)}</span><span class="v">${esc(v)}</span><button class="btn small" data-i="${i}">${t("rep.copy")}</button>`).join("");
+  document.querySelectorAll("#facts button").forEach(b => b.onclick = () => copy(rows[+b.dataset.i][1], b));
+}
+
+/* ---------- kroky ---------- */
+function drawSteps() {
+  const box = document.getElementById("steps");
+  box.innerHTML = cur.fields.steps.map((s, i) => `<div class="step" data-i="${i}">
+      <span class="n">${i + 1}.</span>
+      <input value="${esc(s)}" autocomplete="off" placeholder="${i === 0 ? esc(t("rep.stepPh")) : ""}">
+      <span class="cnt"></span>
+      <span class="tools"><button data-a="up" title="${esc(t("rep.up"))}">↑</button><button data-a="down" title="${esc(t("rep.down"))}">↓</button><button data-a="del" title="${esc(t("rep.delStep"))}">✕</button></span>
+    </div>`).join("");
+  box.querySelectorAll(".step").forEach(row => {
+    const i = +row.dataset.i, inp = row.querySelector("input");
+    inp.oninput = () => { cur.fields.steps[i] = inp.value; drawCounters(); drawFrames(); queueSave(); };
+    inp.onkeydown = e => {
+      if (e.key === "Enter") { e.preventDefault(); cur.fields.steps.splice(i + 1, 0, ""); drawSteps(); focusStep(i + 1); queueSave(); }
+      else if (e.key === "Backspace" && !inp.value && cur.fields.steps.length > 1) { e.preventDefault(); cur.fields.steps.splice(i, 1); drawSteps(); focusStep(Math.max(0, i - 1)); queueSave(); }
+      else if (e.key === "ArrowUp" && e.altKey) { move(i, -1); }
+      else if (e.key === "ArrowDown" && e.altKey) { move(i, 1); }
+    };
+    row.querySelectorAll(".tools button").forEach(b => b.onclick = () => {
+      if (b.dataset.a === "up") move(i, -1);
+      else if (b.dataset.a === "down") move(i, 1);
+      else { cur.fields.steps.splice(i, 1); if (!cur.fields.steps.length) cur.fields.steps = [""]; drawSteps(); queueSave(); }
+    });
+  });
+  drawCounters();
+}
+function move(i, d) {
+  const s = cur.fields.steps, j = i + d;
+  if (j < 0 || j >= s.length) return;
+  [s[i], s[j]] = [s[j], s[i]]; drawSteps(); focusStep(j); queueSave();
+}
+function focusStep(i) { const e = document.querySelectorAll("#steps input")[i]; if (e) { e.focus(); e.setSelectionRange(e.value.length, e.value.length); } }
+document.getElementById("addStep").onclick = () => { cur.fields.steps.push(""); drawSteps(); focusStep(cur.fields.steps.length - 1); queueSave(); };
+
+/* ---------- počítadla: zelená / oranžová (nad 85 %) / červená (přes limit) – nic se neořezává ---------- */
+function counter(el, n, max) {
+  el.textContent = `${n} / ${max}`;
+  el.className = "cnt" + (n > max ? " over" : n > max * 0.85 ? " near" : "");
+  el.title = n > max ? t("rep.over", {n: n - max}) : "";
+}
+function drawCounters() {
+  for (const k of TEXT_FIELDS) {
+    const el = document.querySelector(`.field[data-f="${k}"] .cnt`);
+    counter(el, document.getElementById("f_" + k).value.length, limits[k]);
+  }
+  document.querySelectorAll("#steps .step").forEach((row, i) => counter(row.querySelector(".cnt"), (cur.fields.steps[i] || "").length, limits.step));
+  const used = cur.fields.steps.filter(s => s.trim()).length, sc = document.getElementById("stepsCnt");
+  sc.textContent = t("rep.stepsCount", {n: used, max: limits.steps});
+  sc.className = "cnt" + (used > limits.steps ? " over" : used === limits.steps ? " near" : "");
+  document.getElementById("addStep").disabled = cur.fields.steps.length >= 30;
+}
+
+/* ---------- ukládání ---------- */
+document.getElementById("f_title").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); openFrame("steps"); } });
+for (const k of [...TEXT_FIELDS, "notes", "severity"]) {
+  const el = document.getElementById("f_" + k);
+  el.addEventListener("input", () => { cur.fields[k] = el.value; drawCounters(); drawFrames(); queueSave(); if (k === "title") { const it = items.find(i => i.id === cur.id); if (it) { it.title = el.value; drawList(); } } });
+}
+function queueSave() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 600); drawSeq(); }
+async function saveNow() { clearTimeout(saveTimer); if (cur) await post(`/api/reports/${cur.id}`, {fields: cur.fields}); }
+/* zavření / přepnutí karty: rozepsané uložit hned (keepalive přežije zavření stránky) */
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden" && saveTimer && cur) {
+    clearTimeout(saveTimer); saveTimer = null;
+    fetch(`/api/reports/${cur.id}`, {method: "POST", keepalive: true, headers: {"Content-Type": "application/json"}, body: JSON.stringify({fields: cur.fields})});
+  }
+});
+
+/* ---------- kopírování postupně v pořadí formuláře IC ---------- */
+function seqList() {
+  // kategorie se v IC vybírá klikem, nevkládá -> první krok jen připomene, kterou vybrat (nic nekopíruje)
+  const out = cur.fields.category ? [{label: t("rep.f.category"), pick: cur.fields.category}] : [];
+  out.push({label: t("rep.f.title"), text: cur.fields.title});
+  cur.fields.steps.filter(s => s.trim()).forEach((s, i) => out.push({label: `${t("rep.f.step")} ${i + 1}`, text: s}));
+  out.push({label: t("rep.f.happened"), text: cur.fields.happened}, {label: t("rep.f.expected"), text: cur.fields.expected});
+  if (cur.fields.workaround.trim()) out.push({label: t("rep.f.workaround"), text: cur.fields.workaround});
+  return out;
+}
+function drawSeq() {
+  const L = seqList(), el = document.getElementById("seqNext");
+  if (seqIdx >= L.length) { el.innerHTML = t("rep.seqDone"); return; }
+  const it = L[seqIdx];
+  el.innerHTML = it.pick ? t("rep.seqPick", {cat: `<b>${esc(it.pick)}</b>`, i: seqIdx + 1, n: L.length})
+                         : t("rep.seqNext", {label: `<b>${esc(it.label)}</b>`, i: seqIdx + 1, n: L.length});
+}
+document.getElementById("seqBtn").onclick = async e => {
+  await saveNow();
+  const L = seqList();
+  if (seqIdx >= L.length) seqIdx = 0;
+  if (!L[seqIdx].pick) await copy(L[seqIdx].text, e.target);
+  seqIdx++; drawSeq();
+};
+async function copy(text, el) {
+  try { await navigator.clipboard.writeText(text || ""); }
+  catch (e) { const ta = document.createElement("textarea"); ta.value = text || ""; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove(); }
+  if (el) { el.classList.add("copied"); setTimeout(() => el.classList.remove("copied"), 600); }
+}
+document.getElementById("copyAll").onclick = async e => { await saveNow(); copy(await (await fetch(`/api/reports/${cur.id}/text`)).text(), e.target); };
+document.getElementById("export").onclick = async () => { await saveNow(); await post(`/api/reports/${cur.id}`, {export: true}); };
+document.getElementById("del").onclick = async () => {
+  if (!confirm(t("rep.delConfirm"))) return;
+  await post(`/api/reports/${cur.id}`, {delete: true}); cur = null; showEditor(); loadList();
+};
+function drawDone() { document.getElementById("done").textContent = cur.status === "done" ? t("rep.markDraft") : t("rep.markDone"); }
+document.getElementById("done").onclick = async () => {
+  cur.status = cur.status === "done" ? "draft" : "done";
+  await post(`/api/reports/${cur.id}`, {fields: cur.fields, status: cur.status}); drawDone(); loadList();
+};
+
+/* ---------- nový report ---------- */
+document.getElementById("newNow").onclick = () => newReport(null);
+document.getElementById("newPast").onclick = () => {
+  const v = document.getElementById("pastTs").value;
+  if (v) newReport(new Date(v).getTime() / 1000);
+};
+async function newReport(ts) {
+  const r = await (await post("/api/reports", ts ? {ts} : {})).json();
+  if (r.ok) { await loadList(); openReport(r.id); }
+}
+function setPastDefault() {
+  const d = new Date(Date.now() - 10 * 60000); d.setSeconds(0, 0);
+  document.getElementById("pastTs").value = new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
+/* ---------- kontext: časová osa z telemetrie, shrnutí logu ---------- */
+const STATE_KEYS = ["game", "menu", "mode", "location", "jurisdiction", "armistice", "on", "seat", "op_mode", "ship", "landed", "hull", "qt", "crimestat", "contract", "shard"];
+function fmtVal(k, v) {
+  if (k === "contract") return v && v.title ? `${v.title} (${v.done ?? "?"}/${v.total ?? "?"})${v.objective ? " – " + v.objective : ""} [rev ${v.rev}]` : `rev ${v && v.rev}`;
+  if (v === true) return "✓"; if (v === false) return "✗";
+  return String(v);
+}
+function timelineRows(tl) {
+  let prev = {};
+  const rows = [];
+  for (const e of tl) {
+    if (e.events) rows.push([e.t, `<b>${t("rep.tl.event")}:</b> ${esc(e.events.join(", "))}`]);
+    else if (e.perf) {
+      const p = e.perf, x = [];
+      if ("server_fps" in p) x.push(`server ${p.server_fps} fps (max ${p.server_frame_max_ms} ms, hitches ${p.server_hitches})`);
+      if ("ping_ms" in p) x.push(`ping ${p.ping_ms} ms` + (p.loss_pct ? ` · loss ${p.loss_pct} %` : ""));
+      if ("client_fps" in p) x.push(`client ${p.client_fps} fps`);
+      rows.push([e.t, `<span class="hint">${esc(x.join(" · "))}</span>`]);
+    }
+    else if (e.state) {
+      const ch = [];
+      for (const k of STATE_KEYS) {
+        const a = JSON.stringify(prev[k]), b = JSON.stringify(e.state[k]);
+        if (a !== b) ch.push(e.state[k] === undefined ? `<span class="hint">${esc(t("rep.tl.k." + k))}: –</span>` : `<b>${esc(t("rep.tl.k." + k))}:</b> ${esc(fmtVal(k, e.state[k]))}`);
+      }
+      prev = e.state;
+      if (ch.length) rows.push([e.t, ch.join(" · ")]);
+    }
+  }
+  return rows;
+}
+async function drawCtx(force) {
+  if (!cur) return;
+  const wait = document.getElementById("ctxWait"), body = document.getElementById("ctxBody");
+  if (!cur.log_ready) {
+    const left = Math.max(0, Math.round(cur.ts + 30 - Date.now() / 1000));
+    wait.textContent = t("rep.ctxWait", {s: left}); body.innerHTML = ""; return;
+  }
+  if (!force && ctxFor === cur.id) return;
+  ctxFor = cur.id;
+  wait.textContent = t("rep.ctxInfo");
+  const s = cur.summary, tl = cur.timeline || [];
+  let h = "";
+  const rows = timelineRows(tl);
+  h += `<h3>${t("rep.tl.title")}</h3>` + (rows.length
+    ? `<div class="scroll"><table>${rows.map(([ts, html]) => `<tr><td class="time${Math.abs(ts - cur.ts) < 3 ? " now" : ""}">${fmtTime(ts, {day: undefined, month: undefined, second: "2-digit"})}${Math.abs(ts - cur.ts) < 3 ? " ◀" : ""}</td><td class="chg">${html}</td></tr>`).join("")}</table></div>`
+    : `<div class="hint">${t("rep.tl.none")}</div>`);
+  if (s) {
+    h += `<h3>${t("rep.notif")} (${s.notifications.length})</h3>` + (s.notifications.length
+      ? `<div class="scroll" style="max-height:200px"><table>${s.notifications.map(n => `<tr><td class="time">${fmtTime(n.t, {day: undefined, month: undefined, second: "2-digit"})}</td><td>${esc(n.text)}</td></tr>`).join("")}</table></div>` : `<div class="hint">–</div>`);
+    if (s.quit.length) h += `<h3>${t("rep.quit")}</h3><div class="scroll" style="max-height:160px"><table>${s.quit.map(q => `<tr><td class="time">${q.t ? fmtTime(q.t, {day: undefined, month: undefined, second: "2-digit"}) : ""}</td><td>${esc(q.text)}</td></tr>`).join("")}</table></div>`;
+    h += `<h3>${t("rep.errors")} (${s.errors.length})</h3><div class="hint">${t("rep.errorsHint")}</div>` + (s.errors.length
+      ? `<div class="scroll" style="max-height:200px"><table>${s.errors.map(e => `<tr><td class="time">${e.count}×</td><td>${esc(e.text)}</td></tr>`).join("")}</table></div>` : "");
+  }
+  h += `<h3>${t("rep.log")}</h3>` + (cur.log_lines
+    ? `<div class="row"><a href="/api/reports/${esc(cur.id)}/log" target="_blank">${t("rep.logOpen", {n: cur.log_lines})}</a><button class="btn small" id="logShow">${t("rep.logShow")}</button><button class="btn small" id="logDir">${t("rep.logDir")}</button></div><pre class="log" id="logPre" hidden></pre><div class="hint">${t("rep.logHint")}</div>`
+    : `<div class="hint">${t("rep.logNone")}</div>`);
+  body.innerHTML = h;
+  const ld = document.getElementById("logDir");
+  if (ld) ld.onclick = () => post(`/api/reports/${cur.id}`, {open: true});
+  const ls = document.getElementById("logShow");
+  if (ls) ls.onclick = async () => { const p = document.getElementById("logPre"); if (p.hidden && !p.textContent) p.textContent = await (await fetch(`/api/reports/${cur.id}/log`)).text(); p.hidden = !p.hidden; };
+}
+
+buildFrames(); applyHtml(); setPastDefault();
+loadList().then(() => { if (items.length && !cur) openReport(items[0].id); });
+setInterval(() => { loadList(); if (cur && !cur.log_ready) drawCtx(); }, 3000);
+</script>
+</body>
+</html>

@@ -34,6 +34,32 @@
 - [ ] Další úpravy rozvržení podle Karlova návrhu (tři čísla nahoru? záložky?).
 - [ ] Zakázka rafinace bez otevření obchodu rafinérie se v logu neliší od terminálu ASOP (oba jen
       `OnRequestFetchVehicles`) -> 14. 12. se zařadila jako ASOP. Při příští rafinaci najít rozlišující řádek.
+- [ ] Issue Reporter – 2. část: screenshoty (ImageGrab + `LIVE\screenshots` v okně, výchozí nepřiložit).
+- [ ] Plán výroby uložit do data/ (teď jen prohlížeč) + napojení na Suroviny (kde co těžit).
+
+## 0.15.0 (vydáno 19. 12. 2026)
+- [x] **Recepty blueprintů + plán výroby** (19. 12. 2026, Karlův nápad): `item_types.py` čte i recept
+      (CraftingBlueprintRecord -> tiers[0].recipe.costs: čas, sloty, suroviny v SCU / předměty v kusech, min. kvalita,
+      vliv kvality na vlastnosti) -> `recipes.json`. Stránka Blueprinty: karta Výroba (recept, klik na název / ✓ zbroje,
+      `?rc=`), plán výroby se součtem surovin (localStorage). `gamedata.py`: po patchi (změna Data.p4k, ustálená 2 min,
+      hra neběží) přečte katalog + recepty z hráčova Data.p4k do `data/hra_data/` (~15–55 s), tlačítko „Načíst ze hry
+      znovu“; ruční úpravy receptu (`data/recepty_upravy.json`, značka „upraveno ručně“, „hra recept změnila“, vrátit
+      podle hry). `zstandard` v requirements. Katalog z 5.0: 1706 blueprintů (+87), 1709 receptů.
+      Zbývá: plán do data/ (teď jen prohlížeč), napojení na Suroviny (kde těžit), výzkum je v datech 5.0 prázdný.
+- [x] **Issue Reporter – 1. část** (19. 12.) (`reporter.py`, `hotkey.py`, `web/reports.html`, `/reporty`):
+      zkratka Ctrl+Shift+F11 (Shift+F12 u Karla drží jiný program – chyba 1409) + přebindování na stránce
+      (`data/zkratka.json`, změna za běhu přes PostThreadMessage), položky v menu ikony, pípnutí. Report = složka
+      `data/reports/<id>/` (report.json, log.txt, summary.json, timeline.json); výřez −5 min / +30 s se uloží 30 s po
+      stisku (po restartu apky se dokončí). Anonymizace: jméno / GEID / accountId z řádku postavy a `nickname=`
+      v logu + player_name z API (jen v paměti); test na LIVE logu 0 úniků. Shrnutí: build, větev, CL, shard, server,
+      notifikace, chyby (seskupené), odpojení. Časová osa z API (1×/s, jen změny, 30 min). Formulář s počítadly
+      (nic se neořezává), kroky po řádcích, závažnost s příklady, „Kopírovat postupně“, export do Dokumentů,
+      „Z času“ pro zapomenutou zkratku. Zbývá: screenshoty, ověřit časovou osu a zkratku na živé hře.
+- [x] Zkratka reportu: RegisterHotKey ve hře nefunguje (hra čte klávesnici přes Raw Input a globální zkratky
+      v popředí blokuje) -> `hotkey.py` čte stav kláves GetAsyncKeyState ~30×/s (bez háčku). Hra klávesu dostane taky
+      -> výchozí **Pause** (Ctrl+Shift+F11 = podřep + mobiGlas). Ověřeno ve hře 19. 12. Snímek „v okamžiku stisku“:
+      místo (bez duplicit „Stanton > Stanton“), jurisdikce, loď, shard z API, ping / FPS klienta i serveru (Debug Info;
+      server ~14 FPS na 5.0). Paměť poslední složky hry (`data/posledni_hra.json`) – report i po pádu hry / restartu.
 
 ## 0.14.0 (vydáno 19. 12. 2026)
 - [x] **Heslo pro oficiální Telemetry API (5.0)** (19. 12. 2026, 5.0 nečekaně na LIVE, build 13468618, 5.0.205):

@@ -259,9 +259,9 @@ class Ledger:
         """Zobrazovaný název předmětu (malými) -> typ ze hry („Shield Generator“…), z global.ini přes item_types.py."""
         if cls._item_types is None:
             import json
-            from paths import RES
-            try:
-                cls._item_types = json.loads((RES / "assets" / "item_types.json").read_text(encoding="utf-8"))
+            import gamedata
+            try:  # obnovený z dat hry po patchi má přednost před dodaným s aplikací
+                cls._item_types = json.loads(gamedata.asset("item_types.json").read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 cls._item_types = {}
         return cls._item_types

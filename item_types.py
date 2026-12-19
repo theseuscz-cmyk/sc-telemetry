@@ -23,6 +23,7 @@ from pathlib import Path
 INI = "data/localization/english/global.ini"
 DCB_FILE = "data/game2.dcb"
 OUT = Path(__file__).parent / "assets" / "item_types.json"
+RECIPES = Path(__file__).parent / "assets" / "recipes.json"
 
 
 def from_p4k(p4k: str, wanted: str) -> bytes:
@@ -91,6 +92,95 @@ def build(kv: dict) -> dict:
     return {"types": {n: c.most_common(1)[0][0] for n, c in sorted(found.items())}, "keys": dict(sorted(keys.items()))}
 
 
+def _loc(low: dict, key) -> str:
+    """„@crafting_ui_slotname_case“ -> „Case“ (global.ini); neznámé -> klíč bez @."""
+    k = str(key or "").lstrip("@")
+    v = norm(low.get(k.lower(), ""))
+    return v if v and not v.startswith(("@", "<")) and "PLACEHOLDER" not in v else ""
+
+
+def recipes(db, low: dict, ents: dict, bps: list) -> dict:
+    """Název předmětu -> recept: {"t": čas v s, "slots": [{"n": slot, "opts": [...], "mods": [...]}], "pick": …}
+    opts: {"r": surovina, "scu": množství, "q": min. kvalita} nebo {"i": předmět, "qty": kusů, "q": …}
+    mods: kterou vlastnost výsledku kvalita suroviny ve slotu mění: {"p": vlastnost, "a": násobek při kvalitě 0,
+          "b": při 1000}. Kvalita suroviny je 0–1000."""
+    rnames, pnames, inames = {}, {}, {}
+    for r in db.records:
+        s = db.sname(r[3])
+        if s == "ResourceType":
+            rnames[db.rname(r)] = _loc(low, (db.record(r, maxdepth=1) or {}).get("displayName")) or db.rname(r).split(".")[-1]
+        elif s == "CraftingGameplayPropertyDef":
+            pnames[db.rname(r)] = _loc(low, (db.record(r, maxdepth=1) or {}).get("propertyName")) or db.rname(r).split(".")[-1]
+
+    def item_name(ec):
+        ec = str(ec or "").lstrip("@")
+        if ec not in inames:
+            ent = ents.get(ec)
+            m = re.search(r'"Localization": \{"_type": "SCItemLocalization", "Name": "@([^"]+)"',
+                          json.dumps(db.record(ent, maxdepth=5), default=str)) if ent else None
+            inames[ec] = (_loc(low, m.group(1)) if m else "") or ec.split(".")[-1]
+        return inames[ec]
+
+    def mods(node):
+        out = []
+        for c in node.get("context") or []:
+            if not isinstance(c, dict):
+                continue
+            for m in ((c.get("gameplayPropertyModifiers") or {}).get("gameplayPropertyModifiers") or []):
+                rng = next((x for x in (m or {}).get("valueRanges") or [] if isinstance(x, dict)), None)
+                if not rng:
+                    continue
+                mod = {"p": pnames.get(str(m.get("gameplayPropertyRecord")).lstrip("@"), "?")}
+                for k, v in rng.items():  # Linear: modifierAtStart/End (násobek); IntegerAdditive: jiné klíče
+                    if k.endswith("AtStart") and isinstance(v, (int, float)):
+                        mod["a"] = round(v, 3)
+                    elif k.endswith("AtEnd") and isinstance(v, (int, float)):
+                        mod["b"] = round(v, 3)
+                if "Additive" in str(rng.get("_type")):
+                    mod["add"] = True  # přičítá se (celé číslo), nenásobí
+                out.append(mod)
+        return out
+
+    def cost(node, slots):
+        t = node.get("_type")
+        if t == "CraftingCost_Resource":
+            return {"r": rnames.get(str(node.get("resource")).lstrip("@"), "?"),
+                    "scu": round((node.get("quantity") or {}).get("standardCargoUnits", 0), 4), "q": node.get("minQuality", 0)}
+        if t == "CraftingCost_Item":
+            return {"i": item_name(node.get("entityClass")), "qty": node.get("quantity", 1), "q": node.get("minQuality", 0)}
+        if t == "CraftingCost_Select":
+            opts = node.get("options") or []
+            leaf = [cost(o, slots) for o in opts if o.get("_type") != "CraftingCost_Select"]
+            name = _loc(low, (node.get("nameInfo") or {}).get("displayName")) or str((node.get("nameInfo") or {}).get("debugName") or "").title()
+            if leaf:  # slot: vybírá se `count` z možností (většinou 1 z 1)
+                slots.append({"n": name, "opts": [x for x in leaf if x], "need": node.get("count", 1), "mods": mods(node)})
+            subs = [o for o in opts if o.get("_type") == "CraftingCost_Select"]
+            if subs and node.get("count", len(subs)) < len(subs):
+                slots.append({"n": "", "choose": node.get("count"), "of": len(subs)})  # „vyber N z M slotů:“ (před nimi)
+            for o in subs:
+                cost(o, slots)
+        return None
+
+    out = {}
+    for r in bps:
+        bp = (db.record(r, maxdepth=14) or {}).get("blueprint") or {}
+        ent = ents.get(str((bp.get("processSpecificData") or {}).get("entityClass") or "").lstrip("@")) \
+            if isinstance(bp.get("processSpecificData"), dict) else None
+        tiers = bp.get("tiers") or []
+        if not ent or not tiers:
+            continue
+        name = item_name((bp.get("processSpecificData") or {}).get("entityClass"))
+        if not name or name in out:
+            continue
+        costs = ((tiers[0].get("recipe") or {}).get("costs") or {})
+        ct = costs.get("craftTime") or {}
+        slots = []
+        cost(costs.get("mandatoryCost") or {}, slots)
+        out[name] = {"t": round(ct.get("days", 0) * 86400 + ct.get("hours", 0) * 3600 + ct.get("minutes", 0) * 60
+                                + ct.get("seconds", 0)), "slots": slots}
+    return dict(sorted(out.items(), key=lambda x: x[0].lower()))
+
+
 def craftable(dcb_bytes: bytes, kv: dict, types: dict) -> dict:
     """Název -> kategorie (VehicleComponentS1, FPSArmours…) pro každý vyrobitelný blueprint.
     Chybějící typy doplní do types z popisu, na který odkazuje předmět (Localization.Description)."""
@@ -119,6 +209,7 @@ def craftable(dcb_bytes: bytes, kv: dict, types: dict) -> dict:
             t = re.search(r"Item Type:\s*([^\\\n]+)", low.get(m.group(2).lower(), ""))
             if t and name.lower() not in types:
                 types[name.lower()] = t.group(1).strip()
+    craftable.recipes = recipes(db, low, ents, bps)
     return dict(sorted(out.items(), key=lambda x: x[0].lower()))
 
 
@@ -133,6 +224,8 @@ if __name__ == "__main__":
     out = build(kv)
     if dcb_bytes:
         out["craftable"] = craftable(dcb_bytes, kv, out["types"])
+        RECIPES.write_text(json.dumps(craftable.recipes, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        print(f"{len(craftable.recipes)} receptů -> {RECIPES}")
         out["types"] = dict(sorted(out["types"].items()))
     elif OUT.exists():  # bez Game2.dcb nechat dosavadní katalog
         out["craftable"] = json.loads(OUT.read_text(encoding="utf-8")).get("craftable", {})

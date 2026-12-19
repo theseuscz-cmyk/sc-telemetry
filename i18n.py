@@ -73,6 +73,8 @@ TEXTS = {
                           "i když se zůstatek mění – formát logu se mohl změnit.",
         # lišta
         "tray.open": "Otevřít grafy", "tray.style": "Styl hry", "tray.quit": "Ukončit",
+        "tray.bug": "Zaznamenat bug ({hk})", "tray.reports": "Reporty chyb",
+        "tray.hotkey_fail": "Zkratku {hk} pro záznam bugu nejde použít (má ji jiný program).",
         "tray.lang": "English", "tray.not_running": " – hra neběží",
         "tray.no_telemetry": "⚠ {env} běží, ale telemetrie je nedostupná",
         "tray.wipe": "⚠ čeká na potvrzení wipe", "tray.diag": "⚠ po patchi něco nesedí ({n}×) – viz stránka",
@@ -99,6 +101,8 @@ TEXTS = {
         "diag.no_events": "Game.log: no event was recognised in this session although the balance is changing – "
                           "the log format may have changed.",
         "tray.open": "Open charts", "tray.style": "Play style", "tray.quit": "Quit",
+        "tray.bug": "Capture a bug ({hk})", "tray.reports": "Bug reports",
+        "tray.hotkey_fail": "The bug capture shortcut {hk} can't be used (another program has it).",
         "tray.lang": "Čeština", "tray.not_running": " – game not running",
         "tray.no_telemetry": "⚠ {env} is running, but telemetry is unavailable",
         "tray.wipe": "⚠ wipe waiting for confirmation", "tray.diag": "⚠ something is off after a patch ({n}×) – see page",

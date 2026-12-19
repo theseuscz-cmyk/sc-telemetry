@@ -203,6 +203,24 @@ def main():
                 logging.info("styl hry: %s", st["id"])
         return handler
 
+    def capture_bug(icon=None, item=None):
+        import winsound
+        rid = app.capture_report(collector, None, "hotkey" if icon is None else "menu")
+        winsound.MessageBeep(winsound.MB_OK)  # krátké potvrzení, ať hráč ví, že se to chytlo (i ve hře)
+        logging.info("bug zachycen: %s", rid)
+
+    def open_reports(icon, item):
+        webbrowser.open(url + "/reporty")
+
+    def hotkey_check():
+        hk = app.HOTKEY
+        hk._ready.wait(5)
+        if not hk.active:
+            try:
+                icon.notify(T("tray.hotkey_fail", hk=hk.label), "SC Telemetry")
+            except Exception:  # noqa: BLE001
+                pass
+
     def toggle_lang(icon, item):
         i18n.set_lang("en" if i18n.get_lang() == "cs" else "cs")
         logging.info("jazyk: %s", i18n.get_lang())
@@ -213,6 +231,8 @@ def main():
         "SC Telemetry",
         menu=pystray.Menu(
             pystray.MenuItem(lambda item: T("tray.open"), open_page, default=True),
+            pystray.MenuItem(lambda item: T("tray.bug", hk=app.HOTKEY.label if app.HOTKEY else "-"), capture_bug),
+            pystray.MenuItem(lambda item: T("tray.reports"), open_reports),
             pystray.Menu.SEPARATOR,
             # Default + až STYLES_MAX vlastních stylů – sloty se plní z data/styly.json při každém otevření menu
             *[pystray.MenuItem(lambda item, i=i: f"{T('tray.style')}: {style_at(i)['name']}", pick_style(i),
@@ -258,6 +278,10 @@ def main():
             time.sleep(3)
 
     threading.Thread(target=updater, daemon=True).start()
+    import hotkey
+    app.HOTKEY = hotkey.Hotkey(capture_bug)
+    app.HOTKEY.start()
+    threading.Thread(target=hotkey_check, daemon=True).start()
     icon.run()
 
 

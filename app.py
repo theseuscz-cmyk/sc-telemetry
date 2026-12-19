@@ -32,6 +32,7 @@ import grpc  # noqa: E402
 import i18n  # noqa: E402
 from i18n import T  # noqa: E402
 from sc.game.telemetry.v1 import api_pb2, api_pb2_grpc, types_pb2  # noqa: E402
+import reporter  # noqa: E402
 
 HOUR = 3600
 WIPE_MAX = 25_000          # zůstatek po wipe ~ startovní kredit
@@ -534,10 +535,16 @@ class Collector(threading.Thread):
                     self.auth, self.auth_source = "ok", cand[0] if cand else None
                     found = self.env_override or detect_env()
                     self.env, self.env_dir = found if found else ("NEZNÁMÉ", None)
+                    if found and not self.env_override:
+                        remember_game(*found)
                     hints = Hints()
                     self.schema = None
                     threading.Thread(target=self._check_schema, args=(self.env_dir,), daemon=True).start()
                 self.last_frame = now
+                try:
+                    reporter.TIMELINE.feed(resp, now)  # časová osa pro Issue Reporter (jen v paměti)
+                except Exception:  # noqa: BLE001
+                    logging.exception("timeline")
                 if self.schema is None:  # kontrola schématu ještě běží (≈1 s) – počkat, ať nic nezapíšu naslepo
                     continue
                 off = self.off()
@@ -734,10 +741,38 @@ def make_handler(store: Store, collector: Collector):
                 self.send(200, (ROOT / "web" / "resources.html").read_bytes(), "text/html; charset=utf-8")
             elif path == "/api/resources":
                 self.send(200, json.dumps({**load_resources(), "lang": i18n.get_lang()}).encode(), "application/json")
+            elif path == "/reporty":
+                self.send(200, (ROOT / "web" / "reports.html").read_bytes(), "text/html; charset=utf-8")
+            elif path == "/api/reports":
+                self.send(200, json.dumps({"items": reporter.list_reports(), "limits": reporter.IC_LIMITS,
+                                           "hotkey": hotkey_info(), "lang": i18n.get_lang()}).encode(),
+                          "application/json")
+            elif path.startswith("/api/reports/"):
+                rid, _, sub = path[len("/api/reports/"):].partition("/")
+                try:
+                    if sub == "log":
+                        txt = reporter.log_text(rid)
+                        if txt is None:
+                            self.send(404, b"no log", "text/plain")
+                        else:
+                            self.send(200, txt.encode("utf-8"), "text/plain; charset=utf-8")
+                    elif sub == "text":
+                        r = reporter.get(rid)
+                        self.send(200 if r else 404, (reporter.as_text(r) if r else "").encode("utf-8"),
+                                  "text/plain; charset=utf-8")
+                    else:
+                        r = reporter.get(rid)
+                        self.send(200 if r else 404, json.dumps(r).encode(), "application/json")
+                except ValueError:
+                    self.send(400, b"bad id", "text/plain")
             elif path == "/blueprinty":
                 self.send(200, (ROOT / "web" / "blueprints.html").read_bytes(), "text/html; charset=utf-8")
             elif path == "/api/blueprints/names":
                 self.send(200, json.dumps({"names": store.ledger.item_names()}).encode(), "application/json")
+            elif path == "/api/blueprints/recipes":
+                import gamedata
+                self.send(200, json.dumps({"recipes": gamedata.recipes(), "status": gamedata.status()},
+                                          ensure_ascii=False).encode("utf-8"), "application/json")
             elif path == "/api/blueprints/catalog":
                 self.send(200, json.dumps({"items": store.ledger.bp_catalog()}).encode(), "application/json")
             elif path == "/api/blueprints":
@@ -787,6 +822,73 @@ def make_handler(store: Store, collector: Collector):
                 self.send(404, b"not found", "text/plain")
 
         def do_POST(self):
+            if self.path == "/api/blueprints/recipes":
+                # {name, recipe} = ruční úprava | {name, reset: true} = zpět podle hry | {refresh: true} = načíst ze hry
+                import gamedata
+                out, code = {"ok": False}, 400
+                if self.headers.get("Content-Type", "").startswith("application/json"):
+                    try:
+                        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                        if body.get("refresh"):
+                            d = Path(collector.env_dir or collector.game_dir or "") if (collector.env_dir or collector.game_dir) \
+                                else gamedata._game_dir()
+                            if collector.live or collector.game_env:
+                                out, code = {"ok": False, "error": "game_running"}, 200
+                            elif d:
+                                threading.Thread(target=gamedata.refresh, args=(d, True), daemon=True).start()
+                                out, code = {"ok": True}, 200
+                        else:
+                            ok = gamedata.save_edit(body.get("name"), None if body.get("reset") else body.get("recipe"))
+                            out, code = {"ok": ok}, 200 if ok else 400
+                    except Exception:  # noqa: BLE001
+                        logging.exception("recipes POST")
+                self.send(code, json.dumps(out).encode(), "application/json")
+                return
+            if self.path == "/api/hotkey":
+                out, code = {"ok": False}, 400
+                if self.headers.get("Content-Type", "").startswith("application/json") and HOTKEY is not None:
+                    try:
+                        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                        ok, err = HOTKEY.change(int(body["mods"]), int(body["vk"]))
+                        out, code = {"ok": ok, "error": err, "hotkey": hotkey_info()}, 200
+                    except Exception:  # noqa: BLE001
+                        logging.exception("hotkey POST")
+                self.send(code, json.dumps(out).encode(), "application/json")
+                return
+            if self.path == "/api/reports" or self.path.startswith("/api/reports/"):
+                # jen JSON (cizí stránka by kvůli CORS preflightu požadavek neposlala)
+                out, code = {"ok": False}, 400
+                if self.headers.get("Content-Type", "").startswith("application/json"):
+                    try:
+                        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+                        if self.path == "/api/reports":
+                            ts = float(body["ts"]) if body.get("ts") else None
+                            if ts is not None and not (time.time() - 7 * 86400 < ts <= time.time() + 60):
+                                raise ValueError("ts")
+                            out, code = {"ok": True, "id": capture_report(collector, ts, "web")}, 200
+                        else:
+                            rid = self.path[len("/api/reports/"):]
+                            if body.get("delete"):
+                                ok = reporter.delete(rid)
+                            elif body.get("open"):
+                                folder = reporter.folder(rid)
+                                ok = folder is not None
+                                if ok:
+                                    import os
+                                    os.startfile(folder)  # noqa: S606 – složka reportu (log.txt) v Průzkumníku
+                            elif body.get("export"):
+                                folder = reporter.export(rid)
+                                ok = bool(folder)
+                                if ok:
+                                    import os
+                                    os.startfile(folder)  # noqa: S606 – otevřít složku v Průzkumníku
+                            else:
+                                ok = reporter.save(rid, body)
+                            out, code = {"ok": ok}, 200 if ok else 400
+                    except Exception:  # noqa: BLE001
+                        logging.exception("reports POST")
+                self.send(code, json.dumps(out).encode(), "application/json")
+                return
             if self.path == "/api/telemetry-passphrase":
                 # {passphrase: "…"} | {clear: true}. Jen JSON: cizí stránka v prohlížeči by kvůli CORS preflightu
                 # (na OPTIONS neodpovídáme) požadavek vůbec neposlala.
@@ -1132,6 +1234,40 @@ def backup_on_upgrade(db: Path, keep: int = 3):
         logging.exception("záloha databáze")
 
 
+HOTKEY = None  # hotkey.Hotkey – zakládá tray.py (bez lišty, např. start.bat, zkratka není)
+
+
+def hotkey_info() -> dict:
+    if HOTKEY is None:
+        return {"label": None, "active": False, "error": None}
+    return {"label": HOTKEY.label, "active": HOTKEY.active, "error": HOTKEY.error}
+
+
+LAST_GAME = DATA / "posledni_hra.json"
+
+
+def remember_game(env: str, env_dir: str):
+    """Kde hra naposled běžela – kvůli reportu chyby po pádu hry nebo restartu aplikace."""
+    try:
+        LAST_GAME.write_text(json.dumps({"env": env, "dir": env_dir}), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def capture_report(collector, ts=None, source="hotkey") -> str:
+    env = collector.env or collector.game_env
+    env_dir = collector.env_dir or collector.game_dir
+    if not env_dir:
+        try:
+            last = json.loads(LAST_GAME.read_text(encoding="utf-8"))
+            env, env_dir = env or last["env"], last["dir"]
+        except (OSError, ValueError, KeyError):
+            default = Path(r"C:\Program Files\Roberts Space Industries\StarCitizen\LIVE")
+            if (default / "Game.log").exists():
+                env, env_dir = env or "LIVE", str(default)
+    return reporter.capture(env, env_dir, ts, source)
+
+
 def start_services(args):
     """Spustí sběr z hry a webový server na pozadí. Vrací (store, collector, server)."""
     env_override = None
@@ -1154,6 +1290,10 @@ def start_services(args):
     import logwatch
     collector.logwatch = logwatch.LogWatcher(store.ledger, collector)
     collector.logwatch.start()
+    reporter.resume_pending()
+    if not args.mock:
+        import gamedata
+        gamedata.watch(lambda: bool(collector.live or collector.game_env))  # po patchi obnovit recepty z Data.p4k
 
     srv = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(store, collector))
     threading.Thread(target=srv.serve_forever, daemon=True).start()

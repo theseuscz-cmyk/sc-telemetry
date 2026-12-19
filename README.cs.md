@@ -63,7 +63,16 @@ a na `http://localhost:8765` ukazuje:
   k odletu z hangáru, na konci SCU → SCU/h; zakázky rafinace se do fází vloží samy,
 - **blueprinty** (`/blueprinty`): všechny získané blueprinty z logu (i ze starších záloh logu), zbroj jako
   mřížka sada × díl, zbytek podle typu předmětu ze hry (lodní zbraně, součástky, těžba…), k nim vlastní poznámky;
-  co v logu není (starší, smazané logy), doplníš ručně nebo zaškrtáním v katalogu všech blueprintů ze hry,
+  co v logu není (starší, smazané logy), doplníš ručně nebo zaškrtáním v katalogu všech blueprintů ze hry;
+  **recepty** ke každému blueprintu (sloty, suroviny v SCU, minimální kvalita, co kvalita suroviny mění na
+  výsledku, čas výroby) a **plán výroby**, který sečte potřebné suroviny. Po patchi si aplikace katalog i recepty
+  přečte znovu z tvých souborů hry; recept jde i ručně upravit,
+- **reporty chyb** (`/reporty`): ve hře zmáčkni **Pause** – aplikace pípne a uloží, co se kolem té chvíle dělo:
+  výřez Game.log (5 min před, 30 s po) s nahrazeným jménem postavy, GEID a účtem, shrnutí (build, shard,
+  notifikace hry, chyby, odpojení) a časovou osu z telemetrie (místo, loď, kvantový skok, sledovaný kontrakt,
+  události; se zapnutým *Game Telemetry Debug Info* i ping a FPS serveru). Pak vyplníš formulář ve stejném
+  pořadí jako Issue Council (kategorie, title, kroky, co se stalo, co se mělo stát, workaround) s počítadly znaků
+  a zkopíruješ ho pole po poli. Nic se nikam neodesílá – report odešleš sám. Zkratku jde na stránce změnit,
 - **suroviny** (`/suroviny`): tvoje poznámky, kde co najdeš.
 
 Karty, které zrovna nic nedělají (cíl, pronájmy, rafinérie, expedice), se sbalí do tlačítek.
@@ -130,7 +139,10 @@ Test bez hry: `start.bat --mock` (falešná data, ukládá se zvlášť do `data
 - `app.py` – sběr z gRPC + webový server
 - `tray.py` – ikona v liště, okno na vedlejším monitoru
 - `logwatch.py` – čtení Game.log, `ledger.py` – párování a sekce
-- `web/index.html` – stránka s grafy, `web/tdd.html` – TDD přehled, `web/blueprints.html`, `web/resources.html`
+- `web/index.html` – stránka s grafy, `web/tdd.html` – TDD přehled, `web/blueprints.html`, `web/resources.html`,
+  `web/reports.html` – reporty chyb
+- `reporter.py` – reporty chyb (výřez logu, anonymizace, shrnutí, časová osa z telemetrie), `hotkey.py` – zkratka
+- `gamedata.py` – obnova katalogu a receptů z Data.p4k po patchi (`data/hra_data/`), ruční úpravy receptů
 - `mock_server.py` – falešná hra pro testování
 - `proto/` – oficiální schéma telemetrie z [Star Citizen SDK](https://github.com/cig-oss/starcitizen-sdk)
   (`sc-5.0.4`, beze změn), `gen/` – z něj vygenerovaný kód. **Tyto dvě složky nejsou pod MIT**, ale pod licencí
@@ -139,7 +151,8 @@ Test bez hry: `start.bat --mock` (falešná data, ukládá se zvlášť do `data
 - `paths.py` – kde jsou soubory aplikace a kde uživatelská data
 - `assets/commodities.json` – názvy komodit (Star Citizen Wiki API)
 - `assets/item_types.json` – typ předmětu podle názvu (kategorie blueprintů) a katalog všech vyrobitelných blueprintů,
-  z `global.ini` a `Game2.dcb` hry přes `item_types.py` (`dcb.py` = čtečka `Game2.dcb`)
+  `assets/recipes.json` – recepty; obojí z `global.ini` a `Game2.dcb` hry přes `item_types.py` (`dcb.py` = čtečka
+  `Game2.dcb`). Nainstalovaná aplikace si je po patchi obnoví sama.
 - `data/auec.sqlite` – nasbíraná data (jen při běhu ze zdrojáků; nikdy se necommituje ani nebalí)
 
 ## Sestavení instalátoru
@@ -164,7 +177,8 @@ API se mezi verzemi hry může změnit (CIG vydává SDK ke každé verzi). Apli
   změny z toho zdroje skončí v Nezařazených. Ukázka nepřečteného řádku se zapíše do `tray.log` v datové složce.
 - Varování se ukazují jako žlutý pruh na stránce a v tooltipu ikony; podrobnosti po najetí myší na stav připojení.
 
-Kategorie a katalog blueprintů (z `global.ini` a `Game2.dcb` hry, ~15 s) po patchi obnovíš takhle (potřebuje `pip install zstandard`):
+Kategorie, katalog a recepty blueprintů (z `global.ini` a `Game2.dcb` hry, ~15 s) si aplikace po patchi obnoví sama
+(když hra neběží; nebo tlačítkem na stránce Blueprinty). Do `assets/` pro vydání je přegeneruješ takhle:
 
 ```
 .venv\Scripts\python item_types.py "C:\Program Files\Roberts Space Industries\StarCitizen\LIVE\Data.p4k"
