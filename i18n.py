@@ -126,6 +126,7 @@ def categories(lang: str | None = None) -> dict:
 _EXACT_EN = {
     "Odměna": "Reward",
     "Servis lodi (palivo / munice)": "Ship services (fuel / ammo)",
+    "Servis lodi (palivo / munice / oprava)": "Ship services (fuel / ammo / repair)",
     "Pojistka (claim)": "Insurance (claim)",
     "Terminál ASOP (claim / rafinace / pojistka)": "ASOP terminal (claim / refining / insurance)",
     "Pojistka / claim (terminál ASOP)": "ASOP terminal (claim / refining / insurance)",

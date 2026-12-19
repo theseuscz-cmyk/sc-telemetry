@@ -34,8 +34,23 @@
 - [ ] Další úpravy rozvržení podle Karlova návrhu (tři čísla nahoru? záložky?).
 - [ ] Zakázka rafinace bez otevření obchodu rafinérie se v logu neliší od terminálu ASOP (oba jen
       `OnRequestFetchVehicles`) -> 14. 12. se zařadila jako ASOP. Při příští rafinaci najít rozlišující řádek.
+- [ ] Nápad (19. 12., zatím ne – pády řeší crash report CIG): záznam pádu v reportech. Crash Handler ukládá do
+      `%LOCALAPPDATA%\Star Citizen\Crashes` (build.info, game.log s crash blokem: „Fatal Error Thrown: …“, Exception
+      + digest, Is GPU crash / Timeout / out of memory, paměť), screenshot.jpg, error.dmp (~300 MB). Lehká varianta:
+      automatický záznam (čas, hláška, paměť, kontext), „Hledat v IC“, počítadlo opakování stejného pádu, převod na report.
 - [ ] Issue Reporter – 2. část: screenshoty (ImageGrab + `LIVE\screenshots` v okně, výchozí nepřiložit).
 - [ ] Plán výroby uložit do data/ (teď jen prohlížeč) + napojení na Suroviny (kde co těžit).
+
+## 0.15.1 (vydáno 19. 12. 2026)
+- [x] **Kontrakty v 5.0 se nezařazovaly**: 5.0 už nepíše notifikaci „KONTRAKT DOKONČEN: …“ (jen název kontraktu).
+      Konec mise z jazykově nezávislého řádku `<EndMission> … MissionId[…] CompletionType[Complete|Fail|Abandon]`
+      (Deactivate = bez výplaty), název z „KONTRAKT PŘIJAT“ podle MissionId. 4.x logy mají oba záznamy (400 EndMission /
+      333 notifikací) -> dedupe podle MissionId. Ověřeno ve hře: Red Level Contract +73 500 -> Kontrakty.
+      Odměny za Volání do zbraně (500 aUEC) v 5.0 dál chodí jako notifikace s částkou. Abandon v 5.0 LIVE funguje.
+- [x] **Servis na plošině po částech**: platby po ~6 s (oprava, munice, palivo), signál z telemetrie jeden -> další platby
+      padaly do „Terminál ASOP“ / nezařazené. Platba do ±60 s od signálu servisu (i použitého) = Servis lodi.
+- [x] **Oprava lodi je v 5.0 placená** (dřív jen ukázaná cena): signál `repair_up` z `vehicle.state.health` (nárůst na
+      plošině), popisek „Servis lodi (palivo / munice / oprava)“. Neověřeno ve hře (Karel neměl poškození).
 
 ## 0.15.0 (vydáno 19. 12. 2026)
 - [x] **Recepty blueprintů + plán výroby** (19. 12. 2026, Karlův nápad): `item_types.py` čte i recept

@@ -25,15 +25,16 @@ MINING_SHOPS = ("refinery",)  # nákupy v obchodech rafinérií -> Těžba / raf
 EVENT_CATEGORY = {
     "tdd_buy": "tdd", "tdd_sell": "tdd", "vehicle_buy": "vehicle", "rental": "vehicle", "shop_buy": "shop",
     "shop_sell": "sell", "reward": "contract", "contract_done": "contract",
-    "claim": "service", "fuel_up": "service", "cm_up": "service", "asop": "service", "food": "shop",
+    "claim": "service", "fuel_up": "service", "cm_up": "service", "repair_up": "service", "asop": "service", "food": "shop",
     "refinery_sell": "mining", "refinery_open": "mining", "refuel_done": "contract",
 }
 FOOD_WINDOW_S, FOOD_MAX = 10, 2000  # stánek: platba do 10 s od jídla/pití v ruce, max. 2000 aUEC
 SALE_GAP_S = 300  # TDD prodeje jedné suroviny na jednom terminálu s mezerami do 5 min = jeden prodej (po bednách)
 BUY_TYPES = {"shop_buy", "vehicle_buy", "tdd_buy", "rental"}
 CTA_CZ, CTA_REWARD = "VOLÁNÍ DO ZBRANĚ", 500  # kontrakt Call to Arms: 500 aUEC za zabitého kriminálníka
-SERVICE_LABEL = "Servis lodi (palivo / munice)"  # platba na plošině je jedna za palivo i munici dohromady
-HINT_LABELS = {"claim": "Pojistka (claim)", "fuel_up": SERVICE_LABEL, "cm_up": SERVICE_LABEL,
+# servis na plošině: palivo, munice a od 5.0 i oprava (dřív zdarma) – platí se po částech, po ~6 s
+SERVICE_LABEL = "Servis lodi (palivo / munice / oprava)"
+HINT_LABELS = {"claim": "Pojistka (claim)", "fuel_up": SERVICE_LABEL, "cm_up": SERVICE_LABEL, "repair_up": SERVICE_LABEL,
                "asop": "Terminál ASOP (claim / rafinace / pojistka)",  # terminál ASOP i rafinérie načítají seznam lodí
                "refinery_sell": "Rafinérie: prodej", "refinery_open": "Rafinérie: zakázka"}
 REFINERY_JOB_S = 300  # platba za zakázku rafinace přichází do 5 min po otevření terminálu (49 s / 3 min 23 s)
@@ -558,9 +559,18 @@ class Ledger:
                          "AND type IN ({}) AND balance_id IS NULL AND ts BETWEEN ? AND ? ORDER BY ABS(ts - ?) LIMIT 1")
                     # pořadí: servis na plošině / claim -> zakázka rafinace (do 5 min po otevření terminálu
                     # rafinérie; terminál zapíše i stejný řádek jako ASOP) -> obecný terminál ASOP
-                    h = self._events(q.format("'claim','fuel_up','cm_up'"), (env, ts - 180, ts + 30, ts))
+                    h = self._events(q.format("'claim','fuel_up','cm_up','repair_up'"), (env, ts - 180, ts + 30, ts))
                     if h:
                         self._assign(tx_id, h, "service", HINT_LABELS[h[0]["type"]], "derived")
+                        continue
+                    # servis na plošině se platí po částech (oprava, munice, palivo… po ~6 s), signál z telemetrie je
+                    # jeden -> další platby kolem už použitého signálu patří taky k servisu (dřív padaly do ASOP / nic;
+                    # servisní panel načítá seznam lodí stejně jako terminál ASOP)
+                    sv = self.db.execute(
+                        "SELECT type FROM events WHERE env=? AND type IN ('fuel_up','cm_up','repair_up') AND ts BETWEEN ? AND ? "
+                        "ORDER BY ABS(ts - ?) LIMIT 1", (env, ts - 60, ts + 60, ts)).fetchone()
+                    if sv:
+                        self._assign(tx_id, [], "service", HINT_LABELS[sv[0]], "derived")
                         continue
                     r = self._events(q.format("'refinery_open'"), (env, ts - REFINERY_JOB_S, ts + 10, ts))
                     if r:

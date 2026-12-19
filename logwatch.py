@@ -40,6 +40,20 @@ GAMERULES = re.compile(r'Context Establisher Done> establisher="Network".*?gamer
 EXP_TRIGGER = (("hangar", re.compile(r"^(POŽADAVEK NA HANGÁR DOKONČEN|Hangar Request Completed)", re.I)),)
 # získaný blueprint – HUD hláška je anglicky i v české hře (ověřeno 4/2026–12/2026)
 # (název může obsahovat uvozovky: Arclight "Midnight" Pistol -> NOTIF nestačí, konec je až `: " [n]`)
+# konec mise – jazykově nezávislý řádek (4.x i 5.0). V 5.0 už není notifikace „KONTRAKT DOKONČEN:“, jen tohle.
+END_MISSION = re.compile(r"<EndMission> Ending mission for player\. MissionId\[([0-9a-f-]+)\].*?CompletionType\[(\w+)\]")
+NOTIF_MISSION = re.compile(r"MissionId: \[([0-9a-f-]+)\]")
+END_TYPES = {"Complete": "contract_done", "Fail": "contract_fail", "Abandon": "contract_cancel"}  # Deactivate = bez výplaty
+_missions: dict = {}   # MissionId -> název z „KONTRAKT PŘIJAT“
+_ended: dict = {}      # MissionId -> čas (konec už zapsaný – 4.x má notifikaci i EndMission, počítat jednou)
+
+
+def _remember(store: dict, key, value, limit=500):
+    store[key] = value
+    if len(store) > limit:
+        store.pop(next(iter(store)))
+
+
 BLUEPRINT = re.compile(r'Added notification "Received Blueprint:\s*(.+?)\s*:?\s*" \[\d+\]', re.I)
 
 
@@ -160,6 +174,15 @@ def parse_line(line: str):
         return {"ts": ts, "type": "death", "item": "", "shop": None, "kiosk": None,
                 "qty": None, "amount": None}
 
+    if "<EndMission> Ending mission" in line:
+        m = END_MISSION.search(line)
+        typ = END_TYPES.get(m.group(2)) if m else None
+        if not typ or m.group(1) in _ended:
+            return None
+        _remember(_ended, m.group(1), ts)
+        return {"ts": ts, "type": typ, "item": _missions.get(m.group(1), ""), "shop": None, "kiosk": None,
+                "qty": None, "amount": None}
+
     if "<SHUDEvent_OnNotification> Added notification" in line:
         m = NOTIF.search(line)
         if not m:
@@ -181,6 +204,14 @@ def parse_line(line: str):
             typ = "contract_done" if ("DOKON" in kind or "COMPLETE" in kind) else \
                   "contract_fail" if ("SELHAL" in kind or "FAIL" in kind) else \
                   "contract_cancel" if ("ZRUŠEN" in kind or "ABANDON" in kind or "WITHDRAWN" in kind) else "contract_accept"
+            mid = NOTIF_MISSION.search(line)
+            mid = mid.group(1) if mid and not mid.group(1).startswith("00000000-") else None
+            if mid and typ == "contract_accept":
+                _remember(_missions, mid, c.group(2).strip(" :"))
+            elif mid:
+                if mid in _ended:
+                    return None  # konec už zapsal řádek EndMission
+                _remember(_ended, mid, ts)
             return {"ts": ts, "type": typ, "item": c.group(2).strip(" :"), "shop": None, "kiosk": None,
                     "qty": None, "amount": None}
     return None
@@ -198,8 +229,9 @@ LOG_SOURCES = {
     "claim": ("Pojistka", lambda l: "New Insurance Claim Request" in l),
     "asop": ("Terminál ASOP", lambda l: "<OnRequestFetchVehicles> Fetching player vehicle list" in l),
     "death": ("Vlastní smrt", lambda l: "CSCActorCorpseUtils" in l and "body_" in l),
-    "contract": ("Kontrakty", lambda l: "Added notification" in l and
-                  re.search(r'"(KONTRAKT (PŘIJAT|DOKONČEN|SELHAL)|CONTRACT (ACCEPTED|COMPLETE|FAILED))', l, re.I)),
+    "contract": ("Kontrakty", lambda l: ("Added notification" in l and
+                  re.search(r'"(KONTRAKT (PŘIJAT|DOKONČEN|SELHAL)|CONTRACT (ACCEPTED|COMPLETE|FAILED))', l, re.I))
+                  or ("<EndMission> Ending mission" in l and re.search(r"CompletionType\[(Complete|Fail|Abandon)\]", l))),
     "reward": ("Odměny", lambda l: "Added notification" in l and re.search(r'"[^"]*\d\s*aUEC', l, re.I)),
 }
 

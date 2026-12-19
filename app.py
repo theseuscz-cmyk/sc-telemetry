@@ -428,11 +428,12 @@ class Store:
 
 # ---------------------------------------------------------------- sběr z hry
 class Hints:
-    """Odvozené události z telemetrie: natankování a doplnění protiopatření (jen na zemi)."""
+    """Odvozené události z telemetrie: natankování, doplnění protiopatření a oprava trupu (jen na zemi)."""
 
     def __init__(self):
         self.fuel = {}   # (loď, druh) -> poslední hodnota
         self.cm = {}     # loď -> počet protiopatření
+        self.hull = {}   # loď -> zdraví trupu 0–1 (oprava na plošině je od 5.0 placená)
         self.last = {}   # typ -> čas posledního hintu
 
     def _emit(self, typ, now, item):
@@ -468,6 +469,11 @@ class Hints:
             self.cm[ship] = total
             if landed and prev is not None and total > prev:
                 out += self._emit("cm_up", now, ship)
+        if st.health > 0:  # 0 = hra hodnotu neposlala
+            prev = self.hull.get(ship)
+            self.hull[ship] = st.health
+            if landed and prev is not None and st.health > prev + 0.005:
+                out += self._emit("repair_up", now, ship)
         return out
 
 
