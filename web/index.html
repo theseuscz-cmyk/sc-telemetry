@@ -119,6 +119,12 @@ function toggleTheme() { const t = document.documentElement.dataset.theme === "d
                    padding: 3px 8px; border-radius: 8px; border: 1px solid var(--axis); background: var(--surface); color: var(--ink); }
   .banner .auth-form label { white-space: nowrap; cursor: pointer; }
   .banner .small { font-size: 12px; }
+  /* tlačítko aktualizace těsně vlevo od stavu hry (header je space-between -> margin-left: auto ho odtlačí doprava) */
+  button.updbtn { cursor: pointer; font: inherit; font-size: 13px; color: var(--ink); border: 1px solid var(--axis);
+                  border-radius: 8px; padding: 3px 10px; background: var(--surface); margin-left: auto; margin-right: -4px; }
+  button.updbtn:hover { background: var(--grid); }
+  button.updbtn:disabled { opacity: .7; cursor: default; }
+  button.updbtn.new { border-color: var(--accent); color: var(--accent); font-weight: 600; }
   .banner button { font: inherit; font-size: 13px; border-radius: 8px; padding: 3px 12px; cursor: pointer;
                    border: 1px solid var(--axis); background: var(--surface); color: var(--ink); }
 
@@ -209,6 +215,7 @@ function toggleTheme() { const t = document.documentElement.dataset.theme === "d
       <button class="theme" onclick="toggleTheme()" title="Přepnout světlý / tmavý režim" data-i18n-title="theme.title"></button>
       <button class="lang" onclick="toggleLang()" title="Switch to English" data-i18n="lang.btn" data-i18n-title="lang.btnTitle">EN</button>
     </div>
+    <button class="navlink updbtn" id="updBtn" data-i18n-title="upd.title" title=""></button>
     <div class="status"><span class="dot" id="dot"></span><span id="status" data-i18n="status.loading">načítám…</span></div>
   </header>
 
@@ -311,7 +318,7 @@ function toggleTheme() { const t = document.documentElement.dataset.theme === "d
     </div>
   </div>
 </main>
-<footer class="byline">SC Telemetry · <span data-i18n="foot.fan">fanouškovský projekt</span> · <span data-i18n="foot.same">od stejného autora</span>: <a href="https://neuronidle.com/?utm_source=sc-telemetry&utm_medium=app&utm_campaign=cross-promo" target="_blank" rel="noopener">NeuronIdle: AI Tycoon</a> – <span data-i18n="foot.idle">idle hra, ve které trénuješ vlastní AI</span> · <a href="https://play.google.com/store/apps/details?id=com.nuroidle&referrer=utm_source%3Dsc-telemetry%26utm_medium%3Dapp%26utm_campaign%3Dcross-promo" target="_blank" rel="noopener" data-i18n="foot.free">zdarma na Google Play</a></footer>
+<footer class="byline">SC Telemetry <span id="appVer"></span> · <span data-i18n="foot.fan">fanouškovský projekt</span> · <span data-i18n="foot.same">od stejného autora</span>: <a href="https://neuronidle.com/?utm_source=sc-telemetry&utm_medium=app&utm_campaign=cross-promo" target="_blank" rel="noopener">NeuronIdle: AI Tycoon</a> – <span data-i18n="foot.idle">idle hra, ve které trénuješ vlastní AI</span> · <a href="https://play.google.com/store/apps/details?id=com.nuroidle&referrer=utm_source%3Dsc-telemetry%26utm_medium%3Dapp%26utm_campaign%3Dcross-promo" target="_blank" rel="noopener" data-i18n="foot.free">zdarma na Google Play</a></footer>
 
 <script>
 const NS = "http://www.w3.org/2000/svg";
@@ -985,7 +992,21 @@ function drawBanners(d) {
     div.innerHTML = `<div class="msg">⚠ ${esc(w)}</div>`;
     return div;
   });
-  document.getElementById("banners").replaceChildren(...diag, ...d.pending_wipes.map(([id, ts, v, diff, wenv]) => {
+  const u = d.update || {}, upd = [];
+  // připomínka po patchi hry / nalezená novější verze (na internet se jde jen po kliknutí na „Zkontrolovat“)
+  if (u.newer) {
+    const div = document.createElement("div"); div.className = "banner";
+    div.innerHTML = `<div class="msg">⬆ ${t("upd.newer", {v: esc(u.latest), cur: esc(u.current)})}</div><a class="navlink" href="${esc(u.url)}" target="_blank" rel="noopener">${t("upd.download")}</a>`;
+    upd.push(div);
+  } else if (u.game_updated) {
+    const g = u.game_updated, div = document.createElement("div"); div.className = "banner";
+    div.innerHTML = `<div class="msg">ℹ ${t("upd.gamePatched", {env: esc(g.env), from: esc(g.from), to: esc(g.to)})}</div>`;
+    const b1 = document.createElement("button"); b1.textContent = t("upd.checkNow"); b1.onclick = () => checkUpdate();
+    const b2 = document.createElement("button"); b2.textContent = t("upd.dismiss");
+    b2.onclick = async () => { await post("/api/update", {dismiss: true}); refresh(); };
+    div.append(b1, b2); upd.push(div);
+  }
+  document.getElementById("banners").replaceChildren(...upd, ...diag, ...d.pending_wipes.map(([id, ts, v, diff, wenv]) => {
     const div = document.createElement("div"); div.className = "banner";
     div.innerHTML = `<div class="msg">⚠ <b>${esc(wenv)}:</b> ${t("wipe.drop", {from: fmt.format(v - diff), to: fmt.format(v), when: dhm(ts)})} `
       + `<b>${t("wipe.question")}</b> <span class="muted">${t("wipe.explain")}</span></div>`;
@@ -1040,9 +1061,31 @@ function drawAuth(d) {
   box.replaceChildren(div);
 }
 
+/* kontrola aktualizace – jen na kliknutí (dotaz na GitHub), výsledek ukáže patička a pruh */
+let updState = null;  // výsledek poslední kontroly v této stránce (text na tlačítku)
+async function checkUpdate() {
+  const b = document.getElementById("updBtn");
+  b.disabled = true; b.textContent = t("upd.checking");
+  const r = await (await post("/api/update", {check: true})).json();
+  updState = r.error ? "error" : r.newer ? "new" : "latest";
+  b.disabled = false;
+  refresh();
+}
+function drawUpdBtn(u) {
+  const b = document.getElementById("updBtn");
+  if (b.disabled) return;
+  const st = u.newer ? "new" : updState;  // novější verze platí i po obnovení stránky (pamatuje server)
+  b.textContent = st === "new" ? t("upd.btnNew", {v: u.latest}) : st === "latest" ? t("upd.btnLatest", {v: u.current})
+    : st === "error" ? t("upd.btnError") : t("upd.btn");
+  b.classList.toggle("new", st === "new");
+  b.onclick = st === "new" ? () => window.open(u.url, "_blank", "noopener") : () => checkUpdate();
+}
+
 const wipeStep = {};  // id podezřelého wipu -> {blueprints, cargo} během potvrzování
 
 function drawStatus(d) {
+  document.getElementById("appVer").textContent = d.update ? "v" + d.update.current : "";
+  if (d.update) drawUpdBtn(d.update);
   const dot = document.getElementById("dot"), st = document.getElementById("status");
   const fresh = d.last_frame && d.now - d.last_frame < 5;
   dot.className = "dot " + (fresh ? "ok" : d.status === "připojování" ? "wait" : "err");

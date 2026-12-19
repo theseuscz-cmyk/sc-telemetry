@@ -41,11 +41,12 @@ EXP_TRIGGER = (("hangar", re.compile(r"^(POŽADAVEK NA HANGÁR DOKONČEN|Hangar 
 # získaný blueprint – HUD hláška je anglicky i v české hře (ověřeno 4/2026–12/2026)
 # (název může obsahovat uvozovky: Arclight "Midnight" Pistol -> NOTIF nestačí, konec je až `: " [n]`)
 # konec mise – jazykově nezávislý řádek (4.x i 5.0). V 5.0 už není notifikace „KONTRAKT DOKONČEN:“, jen tohle.
-END_MISSION = re.compile(r"<EndMission> Ending mission for player\. MissionId\[([0-9a-f-]+)\].*?CompletionType\[(\w+)\]")
-NOTIF_MISSION = re.compile(r"MissionId: \[([0-9a-f-]+)\]")
+END_MISSION = re.compile(r"<EndMission> Ending mission for player\. MissionId\[([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\].*?CompletionType\[(\w+)\]")
+NOTIF_MISSION = re.compile(r"MissionId: \[([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\]")
 END_TYPES = {"Complete": "contract_done", "Fail": "contract_fail", "Abandon": "contract_cancel"}  # Deactivate = bez výplaty
 _missions: dict = {}   # MissionId -> název z „KONTRAKT PŘIJAT“
 _ended: dict = {}      # MissionId -> čas (konec už zapsaný – 4.x má notifikaci i EndMission, počítat jednou)
+_dup = [False]         # poslední parse_line vrátil None jen kvůli dedupe -> diagnostika ho počítá jako přečtený
 
 
 def _remember(store: dict, key, value, limit=500):
@@ -104,6 +105,7 @@ def rental_event(ts, f):
 
 
 def parse_line(line: str):
+    _dup[0] = False
     if "[Notice]" not in line:
         return None
     ts = parse_ts(line)
@@ -178,6 +180,7 @@ def parse_line(line: str):
         m = END_MISSION.search(line)
         typ = END_TYPES.get(m.group(2)) if m else None
         if not typ or m.group(1) in _ended:
+            _dup[0] = bool(typ)
             return None
         _remember(_ended, m.group(1), ts)
         return {"ts": ts, "type": typ, "item": _missions.get(m.group(1), ""), "shop": None, "kiosk": None,
@@ -210,6 +213,7 @@ def parse_line(line: str):
                 _remember(_missions, mid, c.group(2).strip(" :"))
             elif mid:
                 if mid in _ended:
+                    _dup[0] = True
                     return None  # konec už zapsal řádek EndMission
                 _remember(_ended, mid, ts)
             return {"ts": ts, "type": typ, "item": c.group(2).strip(" :"), "shop": None, "kiosk": None,
@@ -297,7 +301,7 @@ class LogWatcher(threading.Thread):
         if key is None:
             return
         self.seen[key] += 1
-        if ev:
+        if ev or _dup[0]:  # dedupe (konec kontraktu zapsaný dvakrát) = přečteno
             self.parsed[key] += 1
         elif key not in self._logged:  # ukázka nerozpoznaného řádku – pro rychlou opravu po patchi
             self._logged.add(key)

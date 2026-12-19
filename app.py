@@ -690,6 +690,7 @@ def build_state(store: Store, collector: Collector, env: str | None, range_s: fl
     data["telemetry_auth"] = {"state": collector.auth, "source": collector.auth_source,
                               "saved": load_saved_passphrase() is not None, "game": collector.game_env}
     data["diag"] = diagnostics(collector, sess if collector.live and collector.env == env else None)
+    data["update"] = update_info()
     return data
 
 
@@ -828,6 +829,21 @@ def make_handler(store: Store, collector: Collector):
                 self.send(404, b"not found", "text/plain")
 
         def do_POST(self):
+            if self.path == "/api/update":
+                # {check: true} = zeptat se GitHubu (jen na kliknutí) | {dismiss: true} = skrýt připomínku po patchi
+                out, code = {"ok": False}, 400
+                if self.headers.get("Content-Type", "").startswith("application/json"):
+                    try:
+                        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+                        if body.get("check"):
+                            out, code = {"ok": True, **check_update()}, 200
+                        elif body.get("dismiss"):
+                            UPDATE_HINT.unlink(missing_ok=True)
+                            out, code = {"ok": True}, 200
+                    except Exception:  # noqa: BLE001
+                        logging.exception("update POST")
+                self.send(code, json.dumps(out).encode(), "application/json")
+                return
             if self.path == "/api/blueprints/recipes":
                 # {name, recipe} = ruční úprava | {name, reset: true} = zpět podle hry | {refresh: true} = načíst ze hry
                 import gamedata
@@ -1253,11 +1269,59 @@ LAST_GAME = DATA / "posledni_hra.json"
 
 
 def remember_game(env: str, env_dir: str):
-    """Kde hra naposled běžela – kvůli reportu chyby po pádu hry nebo restartu aplikace."""
+    """Kde hra naposled běžela (report chyby po pádu / restartu) a jaká to byla verze. Když se verze hry od minula
+    změnila (patch), zapíše připomínku „zkontroluj novou verzi aplikace“ (žádné připojení k internetu)."""
+    import gamedata
     try:
-        LAST_GAME.write_text(json.dumps({"env": env, "dir": env_dir}), encoding="utf-8")
+        last = json.loads(LAST_GAME.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        last = {}
+    ver = gamedata._version(Path(env_dir))
+    try:
+        if ver and last.get("version") and last.get("env") == env and last["version"] != ver:
+            UPDATE_HINT.write_text(json.dumps({"env": env, "from": last["version"], "to": ver, "ts": time.time()}),
+                                   encoding="utf-8")
+            logging.info("hra aktualizována %s -> %s (%s)", last["version"], ver, env)
+        LAST_GAME.write_text(json.dumps({"env": env, "dir": env_dir, "version": ver or last.get("version")}),
+                             encoding="utf-8")
     except OSError:
         pass
+
+
+# ---------------------------------------------------------------- kontrola aktualizace (jen na kliknutí)
+UPDATE_HINT = DATA / "aktualizace_hry.json"   # připomínka po patchi hry (smaže se skrytím nebo kontrolou)
+RELEASES = "https://github.com/theseuscz-cmyk/sc-telemetry/releases/latest"
+UPDATE = {"checked": None, "latest": None, "newer": False, "error": None}
+
+
+def _ver_tuple(v: str):
+    return tuple(int(x) for x in re.findall(r"\d+", v or "")[:3])
+
+
+def check_update() -> dict:
+    """Zeptá se GitHubu na poslední vydání. Volá se JEN po kliknutí hráče; neposílá nic než běžný dotaz."""
+    import urllib.request
+    try:
+        req = urllib.request.Request("https://api.github.com/repos/theseuscz-cmyk/sc-telemetry/releases/latest",
+                                     headers={"User-Agent": "SC-Telemetry", "Accept": "application/vnd.github+json"})
+        with urllib.request.urlopen(req, timeout=10) as r:  # noqa: S310 (pevná https adresa)
+            tag = json.loads(r.read().decode("utf-8")).get("tag_name", "")
+        latest = tag.lstrip("v")
+        UPDATE.update(checked=time.time(), latest=latest, error=None,
+                      newer=_ver_tuple(latest) > _ver_tuple(app_version()) if latest and app_version() != "dev" else False)
+        UPDATE_HINT.unlink(missing_ok=True)  # zkontrolováno -> připomínka po patchi splnila účel
+    except Exception as e:  # noqa: BLE001
+        UPDATE.update(checked=time.time(), error=type(e).__name__)
+    logging.info("kontrola aktualizace: %s", UPDATE)
+    return dict(UPDATE)
+
+
+def update_info() -> dict:
+    try:
+        hint = json.loads(UPDATE_HINT.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        hint = None
+    return {"current": app_version(), "url": RELEASES, "game_updated": hint, **UPDATE}
 
 
 def capture_report(collector, ts=None, source="hotkey") -> str:

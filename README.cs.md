@@ -4,6 +4,7 @@
 
 > Fanouškovský projekt, bez vazby na Cloud Imperium Games. Star Citizen® je ochranná známka Cloud Imperium
 > Rights LLC. Aplikace jen čte data, která hra sama nabízí na tvém počítači – nic neposílá ven a do hry nezasahuje.
+> Na internet se připojí jen na tvoje kliknutí „Zkontrolovat aktualizace“ (dotaz na GitHub, jestli je nová verze).
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/dashboard-light.jpg">

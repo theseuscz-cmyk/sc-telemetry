@@ -41,6 +41,17 @@
 - [ ] Issue Reporter – 2. část: screenshoty (ImageGrab + `LIVE\screenshots` v okně, výchozí nepřiložit).
 - [ ] Plán výroby uložit do data/ (teď jen prohlížeč) + napojení na Suroviny (kde co těžit).
 
+## 0.16.0 (vydáno 19. 12. 2026)
+- [x] **Kontrola aktualizace – jen na kliknutí** (19. 12., Karel: repost na DC nestačí; slib „nic neposílá ven“):
+      tlačítko „⟳ Kontrola verze“ vpravo nahoře vedle stavu hry (Karel: v patičce si ho nikdo nevšimne; ne
+      „Aktualizace“ – působilo jako výzva) a v menu ikony -> dotaz na GitHub API releases/latest, nic dalšího.
+      Novější verze -> pruh „Stáhnout →“ (releases/latest), řádek v tooltipu, položka „Stáhnout novou verzi“ v menu.
+      Připomínka bez internetu: apka si pamatuje verzi hry (`data/posledni_hra.json`); po patchi pruh „Hra se
+      aktualizovala (from → to) – zkontroluj“ (`data/aktualizace_hry.json`, Skrýt / zmizí po kontrole). Podle stáří
+      verze ne (Karel: časem nebude co měnit). README: věta o jediném připojení.
+- [x] Kontrakty: MissionId jen ve tvaru UUID (mock psal `[1]` -> dedupe slil kontrakty, diag 1/16); dedupe se v
+      diagnostice počítá jako přečtený řádek (jinak by hra s oběma řádky hlásila „partial“).
+
 ## 0.15.1 (vydáno 19. 12. 2026)
 - [x] **Kontrakty v 5.0 se nezařazovaly**: 5.0 už nepíše notifikaci „KONTRAKT DOKONČEN: …“ (jen název kontraktu).
       Konec mise z jazykově nezávislého řádku `<EndMission> … MissionId[…] CompletionType[Complete|Fail|Abandon]`

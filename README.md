@@ -5,6 +5,7 @@
 > Fan project, not affiliated with Cloud Imperium Games. Star Citizen® is a trademark of Cloud Imperium
 > Rights LLC. The app only reads data the game itself offers on your PC – it sends nothing anywhere and
 > doesn't touch the game.
+> It only goes online when you click "Check for updates" (asks GitHub whether a new version is out).
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/dashboard-light.jpg">

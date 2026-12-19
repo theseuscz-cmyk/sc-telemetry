@@ -195,6 +195,12 @@ const I18N = {
 
     /* index – patička */
     "foot.fan": "fanouškovský projekt",
+    "upd.btn": "⟳ Kontrola verze", "upd.title": "Zkontrolovat, jestli je nová verze SC Telemetry (dotaz na GitHub – jen po kliknutí)",
+    "upd.checking": "ptám se GitHubu…", "upd.btnLatest": "✓ máš nejnovější ({v})", "upd.btnNew": "⬆ Stáhnout {v}",
+    "upd.btnError": "⟳ Nepovedlo se – zkusit znovu",
+    "upd.newer": "Je venku nová verze SC Telemetry <b>{v}</b> (máš {cur}).", "upd.download": "Stáhnout →",
+    "upd.gamePatched": "Hra se aktualizovala ({env}: {from} → {to}). Po patchi bývá potřeba i nová verze SC Telemetry – zkontroluj ji (dotaz na GitHub).",
+    "upd.checkNow": "Zkontrolovat aktualizace", "upd.dismiss": "Skrýt",
     "foot.same": "od stejného autora",
     "foot.idle": "idle hra, ve které trénuješ vlastní AI",
     "foot.free": "zdarma na Google Play",
@@ -516,6 +522,12 @@ const I18N = {
     "wipe.confirm": "Confirm wipe", "wipe.back": "Back",
 
     "foot.fan": "fan project",
+    "upd.btn": "⟳ Check version", "upd.title": "Check whether a new SC Telemetry version is out (asks GitHub – only when you click)",
+    "upd.checking": "asking GitHub…", "upd.btnLatest": "✓ you have the latest ({v})", "upd.btnNew": "⬆ Download {v}",
+    "upd.btnError": "⟳ Failed – try again",
+    "upd.newer": "A new SC Telemetry version <b>{v}</b> is out (you have {cur}).", "upd.download": "Download →",
+    "upd.gamePatched": "The game was updated ({env}: {from} → {to}). A patch often needs a new SC Telemetry version too – check for it (asks GitHub).",
+    "upd.checkNow": "Check for updates", "upd.dismiss": "Hide",
     "foot.same": "by the same author",
     "foot.idle": "idle game where you train your own AI",
     "foot.free": "free on Google Play",

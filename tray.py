@@ -209,6 +209,20 @@ def main():
         winsound.MessageBeep(winsound.MB_OK)  # krátké potvrzení, ať hráč ví, že se to chytlo (i ve hře)
         logging.info("bug zachycen: %s", rid)
 
+    def check_upd(icon, item):
+        def run():
+            r = app.check_update()
+            msg = (T("tray.upd_err") if r["error"] else T("tray.upd_newer", v=r["latest"], cur=app.app_version())
+                   if r["newer"] else T("tray.upd_latest", v=r["latest"]))
+            try:
+                icon.notify(msg, "SC Telemetry")
+            except Exception:  # noqa: BLE001
+                pass
+        threading.Thread(target=run, daemon=True).start()
+
+    def download_upd(icon, item):
+        webbrowser.open(app.RELEASES)
+
     def open_reports(icon, item):
         webbrowser.open(url + "/reporty")
 
@@ -240,6 +254,9 @@ def main():
                                visible=lambda item, i=i: style_at(i) is not None)
               for i in range(app.STYLES_MAX + 1)],
             pystray.Menu.SEPARATOR,
+            pystray.MenuItem(lambda item: T("tray.upd_dl", v=app.UPDATE["latest"] or ""), download_upd,
+                             visible=lambda item: bool(app.UPDATE["newer"])),
+            pystray.MenuItem(lambda item: T("tray.upd"), check_upd),
             pystray.MenuItem(lambda item: T("tray.lang"), toggle_lang),
             pystray.MenuItem(lambda item: T("tray.quit"), quit_app),
         ),
@@ -260,6 +277,10 @@ def main():
                     lines.append(T("tray.wipe"))
                 if snap["diag"]["warnings"]:
                     lines.append(T("tray.diag", n=len(snap["diag"]["warnings"])))
+                if snap["update"]["newer"]:
+                    lines.append(T("tray.upd_line", v=snap["update"]["latest"]))
+                elif snap["update"]["game_updated"]:
+                    lines.append(T("tray.game_patched"))
                 if snap["delta_1h"] is not None:
                     w = snap["delta_1h_window_s"] or 3600
                     label = T("tray.hour") if w >= 3600 else T("tray.minutes", n=max(1, round(w / 60)))
