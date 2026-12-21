@@ -757,7 +757,14 @@ def make_handler(store: Store, collector: Collector):
             elif path.startswith("/api/reports/"):
                 rid, _, sub = path[len("/api/reports/"):].partition("/")
                 try:
-                    if sub == "log":
+                    if sub == "shot":
+                        from urllib.parse import parse_qs
+                        f = reporter.shot_path(rid, parse_qs(query).get("f", [""])[0])
+                        if f and f.exists():
+                            self.send(200, f.read_bytes(), "image/jpeg")
+                        else:
+                            self.send(404, b"no image", "text/plain")
+                    elif sub == "log":
                         txt = reporter.log_text(rid)
                         if txt is None:
                             self.send(404, b"no log", "text/plain")
@@ -892,8 +899,12 @@ def make_handler(store: Store, collector: Collector):
                             rid = self.path[len("/api/reports/"):]
                             if body.get("delete"):
                                 ok = reporter.delete(rid)
+                            elif "attach" in body:
+                                ok = reporter.attach(rid, str(body["attach"]), bool(body.get("on")))
                             elif body.get("open"):
                                 folder = reporter.folder(rid)
+                                if folder and body.get("open") == "att" and (Path(folder) / reporter.ATTACH_DIR).exists():
+                                    folder = str(Path(folder) / reporter.ATTACH_DIR)
                                 ok = folder is not None
                                 if ok:
                                     import os

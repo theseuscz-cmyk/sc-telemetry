@@ -306,6 +306,85 @@ def _write(path: Path, obj):
     tmp.replace(path)
 
 
+# ---------------------------------------------------------------- snímky obrazovky
+PAUSE_SHOT = "snimek-pri-stisku.jpg"   # snímek monitoru se hrou v okamžiku stisku zkratky
+ATTACH_DIR = "prilohy"                  # vybrané přílohy (kopie) – tuhle složku hráč přetáhne do IC
+SHOT_BEFORE_S, SHOT_AFTER_S = 600, 900  # herní screenshoty (PrintScreen) se nabízejí z okna −10 / +15 min
+SHOT_RE = re.compile(r"^ScreenShot-(\d{4})-(\d\d)-(\d\d)_(\d\d)-(\d\d)-(\d\d)-[0-9A-Fa-f]+\.jpg$")
+
+
+def grab_game_screen(path: Path) -> bool:
+    """Snímek monitoru, na kterém je okno v popředí (hra). Exkluzivní fullscreen může dát černý obraz."""
+    try:
+        import ctypes
+        import ctypes.wintypes as w
+        from PIL import ImageGrab
+        u = ctypes.windll.user32
+        u.MonitorFromWindow.restype = ctypes.c_void_p
+
+        class MONITORINFO(ctypes.Structure):
+            _fields_ = [("cbSize", w.DWORD), ("rcMonitor", w.RECT), ("rcWork", w.RECT), ("dwFlags", w.DWORD)]
+        mon = u.MonitorFromWindow(u.GetForegroundWindow(), 2)  # MONITOR_DEFAULTTONEAREST
+        mi = MONITORINFO()
+        mi.cbSize = ctypes.sizeof(mi)
+        bbox = None
+        if mon and u.GetMonitorInfoW(ctypes.c_void_p(mon), ctypes.byref(mi)):
+            r = mi.rcMonitor
+            bbox = (r.left, r.top, r.right, r.bottom)
+        img = ImageGrab.grab(bbox=bbox, all_screens=True)
+        img.convert("RGB").save(path, "JPEG", quality=85)
+        return True
+    except Exception:  # noqa: BLE001  (snímek je bonus – report vznikne i bez něj)
+        logging.exception("snímek obrazovky")
+        return False
+
+
+def _shot_ts(name: str) -> float | None:
+    m = SHOT_RE.match(name)
+    return datetime(*map(int, m.groups())).timestamp() if m else None  # hra pojmenovává místním časem
+
+
+def shots(rep: dict) -> list:
+    """Snímky k reportu: snímek při stisku + herní screenshoty z okna kolem stisku. attached = je v přílohách."""
+    d = _dir(rep["id"])
+    att = {p.name for p in (d / ATTACH_DIR).glob("*")} if (d / ATTACH_DIR).exists() else set()
+    out = []
+    if (d / PAUSE_SHOT).exists():
+        out.append({"name": PAUSE_SHOT, "ts": rep["ts"], "src": "pause", "attached": PAUSE_SHOT in att})
+    folder = Path(rep["env_dir"]) / "screenshots" if rep.get("env_dir") else None
+    if folder and folder.exists():
+        for f in folder.glob("ScreenShot-*.jpg"):
+            t = _shot_ts(f.name)
+            if t and rep["ts"] - SHOT_BEFORE_S <= t <= rep["ts"] + SHOT_AFTER_S:
+                out.append({"name": f.name, "ts": t, "src": "game", "attached": f.name in att})
+    return sorted(out, key=lambda x: x["ts"])
+
+
+def shot_path(rid: str, name: str) -> Path | None:
+    """Cesta k nabízenému snímku (jen ty, které shots() k reportu opravdu nabízí)."""
+    try:
+        rep = json.loads((_dir(rid) / "report.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    for s in shots(rep):
+        if s["name"] == name:
+            return _dir(rid) / name if s["src"] == "pause" else Path(rep["env_dir"]) / "screenshots" / name
+    return None
+
+
+def attach(rid: str, name: str, on: bool) -> bool:
+    src = shot_path(rid, name)
+    if not src or not src.exists():
+        return False
+    dst = _dir(rid) / ATTACH_DIR / name
+    if on:
+        dst.parent.mkdir(exist_ok=True)
+        shutil.copy2(src, dst)
+    else:
+        dst.unlink(missing_ok=True)
+    return True
+
+
 def capture(env: str | None, env_dir: str | None, ts: float | None = None, source: str = "hotkey") -> str:
     """Založí report k okamžiku `ts` (výchozí = teď). Výřez logu se dopíše, až uplyne +30 s."""
     now = time.time()
@@ -324,6 +403,8 @@ def capture(env: str | None, env_dir: str | None, ts: float | None = None, sourc
                "fields": {"title": "", "steps": [""], "happened": "", "expected": "", "workaround": "",
                           "severity": "", "category": "", "notes": ""}}
         _write(d / "report.json", rep)
+    if now - ts < 5:  # stisk „teď“ (ne zpětný report) -> snímek obrazovky se hrou
+        grab_game_screen(d / PAUSE_SHOT)
     logging.info("report %s založen (%s, %s)", rid, source, env)
     delay = max(0.0, ts + AFTER_S - time.time())
     threading.Thread(target=_finish, args=(rid, delay), daemon=True).start()
@@ -390,6 +471,10 @@ def get(rid: str) -> dict | None:
         rep = json.loads((d / "report.json").read_text(encoding="utf-8"))
     except OSError:
         return None
+    try:
+        rep["shots"] = shots(rep)
+    except Exception:  # noqa: BLE001
+        rep["shots"] = []
     rep.pop("env_dir", None)
     for name in ("summary", "timeline"):
         try:
@@ -456,6 +541,8 @@ def export(rid: str) -> str | None:
     src = _dir(rid) / "log.txt"
     if src.exists():
         shutil.copy2(src, out / "Game-log-excerpt.txt")
+    for f in (_dir(rid) / ATTACH_DIR).glob("*") if (_dir(rid) / ATTACH_DIR).exists() else []:
+        shutil.copy2(f, out / f.name)
     return str(out)
 
 

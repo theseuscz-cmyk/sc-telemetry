@@ -130,6 +130,12 @@ function toggleTheme() { const t = document.documentElement.dataset.theme === "d
   .fbody { margin-top: 4px; }
   .fnext { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
   .sub { font-weight: 600; margin-top: 10px; }
+  .shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; margin-top: 6px; }
+  .shot { border: 1px solid var(--grid); border-radius: 8px; padding: 4px; font-size: 12px; }
+  .shot.on { border-color: var(--accent); background: var(--sel); }
+  .shot img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 5px; display: block; cursor: zoom-in; background: var(--page); }
+  .shot label { display: flex; gap: 6px; align-items: center; margin-top: 4px; cursor: pointer; }
+  .shot .when { color: var(--ink-2); margin-left: auto; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -173,6 +179,9 @@ function toggleTheme() { const t = document.documentElement.dataset.theme === "d
         <h3 data-i18n="rep.auto">Vyplněno samo – v IC vyber totéž</h3>
         <div class="facts" id="facts"></div>
 
+        <!-- krokový formulář pro nové issue; pro Contribute stačí kontext + fakta, proto je v základu zabalený -->
+        <button class="btn" id="draftBtn" type="button" style="margin-top:12px"></button>
+        <div id="draft" hidden>
         <div class="field" data-k="category">
           <label class="name"><span data-i18n="rep.f.category">Issue category</span><span class="cnt" id="catSel"></span></label>
           <div class="help" data-i18n="rep.h.category"></div>
@@ -214,30 +223,31 @@ function toggleTheme() { const t = document.documentElement.dataset.theme === "d
           <label class="name"><span data-i18n="rep.f.severity">Závažnost (orientačně)</span></label>
           <select id="f_severity">
             <option value="" data-i18n="rep.sev.none">— vyber —</option>
-            <option value="critical" data-i18n="rep.sev.critical">Kritická – nedá se hrát</option>
-            <option value="major" data-i18n="rep.sev.major">Vážná – hraní výrazně omezuje</option>
-            <option value="moderate" data-i18n="rep.sev.moderate">Střední – vadí, ale dá se obejít</option>
-            <option value="minor" data-i18n="rep.sev.minor">Drobná – kosmetická / málokdy</option>
+            <option value="critical" data-i18n="rep.sev.critical">Critical</option>
+            <option value="hardly" data-i18n="rep.sev.hardly">Hardly Playable</option>
+            <option value="playable" data-i18n="rep.sev.playable">Playable</option>
+            <option value="polish" data-i18n="rep.sev.polish">Polish</option>
           </select>
           <details>
             <summary data-i18n="rep.sevGuide">Jak zvolit závažnost</summary>
             <div class="sev">
-              <b data-i18n="rep.sev.critical">Kritická</b><span data-i18n="rep.sevEx.critical"></span>
-              <b data-i18n="rep.sev.major">Vážná</b><span data-i18n="rep.sevEx.major"></span>
-              <b data-i18n="rep.sev.moderate">Střední</b><span data-i18n="rep.sevEx.moderate"></span>
-              <b data-i18n="rep.sev.minor">Drobná</b><span data-i18n="rep.sevEx.minor"></span>
+              <b data-i18n="rep.sev.critical">Critical</b><span data-i18n="rep.sevEx.critical"></span>
+              <b data-i18n="rep.sev.hardly">Hardly Playable</b><span data-i18n="rep.sevEx.hardly"></span>
+              <b data-i18n="rep.sev.playable">Playable</b><span data-i18n="rep.sevEx.playable"></span>
+              <b data-i18n="rep.sev.polish">Polish</b><span data-i18n="rep.sevEx.polish"></span>
             </div>
-            <div class="hint" data-i18n="rep.sevNote">Názvy úrovní v IC se můžou lišit – vyber tu nejbližší.</div>
+
           </details>
           <div class="sub" data-i18n="rep.f.notes">Moje poznámky (do IC nejdou)</div>
           <textarea id="f_notes" rows="2"></textarea>
         </div>
+        </div>
 
         <div class="seq">
-          <button class="btn primary" id="seqBtn" data-i18n="rep.seq">Kopírovat postupně</button>
-          <span class="next" id="seqNext"></span>
+          <button class="btn primary draftOnly" id="seqBtn" data-i18n="rep.seq">Kopírovat postupně</button>
+          <span class="next draftOnly" id="seqNext"></span>
           <span style="flex:1"></span>
-          <button class="btn" id="copyAll" data-i18n="rep.copyAll">Kopírovat vše jako text</button>
+          <button class="btn draftOnly" id="copyAll" data-i18n="rep.copyAll">Kopírovat vše jako text</button>
           <button class="btn" id="export" data-i18n="rep.export">Uložit do Dokumentů</button>
           <button class="btn" id="done"></button>
           <button class="btn danger" id="del" data-i18n="rep.delete">Smazat</button>
@@ -267,7 +277,7 @@ const utc = ts => new Date(ts * 1000).toISOString().replace("T", " ").slice(0, 1
 
 /* data-i18n-html: nápovědy s <i>příkladem</i> (texty jsou naše, ne od uživatele) */
 function applyHtml() { for (const e of document.querySelectorAll("[data-i18n-html]")) e.innerHTML = t(e.dataset.i18nHtml); }
-function onLangChange() { applyHtml(); topHint(); drawList(); if (cur) { drawCats(); drawFrames(); drawFacts(); drawSteps(); drawCounters(); drawSeq(); drawDone(); drawCtx(true); } }
+function onLangChange() { applyHtml(); topHint(); drawList(); if (cur) { drawCats(); drawFrames(); drawFacts(); drawSteps(); drawCounters(); drawSeq(); drawDone(); drawCtx(true); drawDraft(); } }
 function topHint() {
   const el = document.getElementById("topHint");
   document.getElementById("hkBtn").hidden = !hotkey.label;
@@ -339,9 +349,18 @@ async function openReport(id, keepForm = false) {
   cur = r;
   if (!keepForm) seqIdx = 0;
   showEditor(); drawList();
-  if (!keepForm) { fillForm(); openK = firstOpen(); }
-  drawFacts(); drawCounters(); drawSeq(); drawDone(); drawCtx(true); drawFrames();
+  if (!keepForm) { fillForm(); openK = firstOpen(); draftOpen = FRAMES.some(isFilled) || !!(cur.fields.notes || "").trim(); }
+  drawFacts(); drawCounters(); drawSeq(); drawDone(); drawCtx(true); drawFrames(); drawDraft();
 }
+
+/* rozepsaný draft se otevře sám, prázdný zůstane zabalený (většinou jde jen o podklady ke Contribute) */
+let draftOpen = false;
+function drawDraft() {
+  document.getElementById("draft").hidden = !draftOpen;
+  document.querySelectorAll(".draftOnly").forEach(el => el.hidden = !draftOpen);
+  document.getElementById("draftBtn").textContent = t(draftOpen ? "rep.draftHide" : "rep.draftShow");
+}
+document.getElementById("draftBtn").onclick = () => { draftOpen = !draftOpen; drawDraft(); if (draftOpen) openFrame(openK); };
 
 function showEditor() {
   document.getElementById("noSel").hidden = !!cur;
@@ -420,7 +439,7 @@ const CAT_CS = {"AI Behavior": "chování AI", "Anticheat": "anticheat", "Arena 
   "Characters/Animation": "postavy / animace", "Commodity Trading": "obchod s komoditami", "Crafting": "výroba",
   "Creatures / Fauna": "tvorové / fauna", "Death / Respawning": "smrt / respawn", "Desynchronization": "desynchronizace",
   "Docking": "dokování", "Dynamic Weather": "dynamické počasí", "Engineering Gameplay": "inženýrství",
-  "Experimental VR": "experimentální VR", "Exploit / Account Issue": "exploit / problém s účtem", "Foliage / Flora": "vegetace / flóra",
+  "Experimental VR": "experimentální VR", "Exploit / Account Issue": "exploit / problém s účtem – vidí jen ty a CIG", "Foliage / Flora": "vegetace / flóra",
   "FPS Weapons and Gadgets": "ruční zbraně a gadgety", "Freight Elevators": "nákladní výtahy", "Game Audio": "zvuk",
   "General UI": "obecné rozhraní", "Graphics / Game Client Framerate": "grafika / FPS klienta", "Haptics": "haptika",
   "Hauling": "přeprava nákladu", "Injuries / Medical Gameplay": "zranění / medicína", "Instancing": "instance",
@@ -449,7 +468,8 @@ function drawCats() {
 function fillForm() {
   drawCats();
   for (const k of TEXT_FIELDS) document.getElementById("f_" + k).value = cur.fields[k] || "";
-  document.getElementById("f_severity").value = cur.fields.severity || "";
+  cur.fields.severity = ({major: "hardly", moderate: "playable", minor: "polish"})[cur.fields.severity] || cur.fields.severity || "";
+  document.getElementById("f_severity").value = cur.fields.severity;
   document.getElementById("f_notes").value = cur.fields.notes || "";
   if (!cur.fields.steps || !cur.fields.steps.length) cur.fields.steps = [""];
   drawSteps();
@@ -655,17 +675,47 @@ async function drawCtx(force) {
     h += `<h3>${t("rep.errors")} (${s.errors.length})</h3><div class="hint">${t("rep.errorsHint")}</div>` + (s.errors.length
       ? `<div class="scroll" style="max-height:200px"><table>${s.errors.map(e => `<tr><td class="time">${e.count}×</td><td>${esc(e.text)}</td></tr>`).join("")}</table></div>` : "");
   }
+  h += `<h3>${t("rep.shots")}</h3><div class="hint">${t("rep.shotsHint")}</div><div id="shotsBox"></div>`;
   h += `<h3>${t("rep.log")}</h3>` + (cur.log_lines
     ? `<div class="row"><a href="/api/reports/${esc(cur.id)}/log" target="_blank">${t("rep.logOpen", {n: cur.log_lines})}</a><button class="btn small" id="logShow">${t("rep.logShow")}</button><button class="btn small" id="logDir">${t("rep.logDir")}</button></div><pre class="log" id="logPre" hidden></pre><div class="hint">${t("rep.logHint")}</div>`
     : `<div class="hint">${t("rep.logNone")}</div>`);
   body.innerHTML = h;
+  drawShots();
   const ld = document.getElementById("logDir");
   if (ld) ld.onclick = () => post(`/api/reports/${cur.id}`, {open: true});
   const ls = document.getElementById("logShow");
   if (ls) ls.onclick = async () => { const p = document.getElementById("logPre"); if (p.hidden && !p.textContent) p.textContent = await (await fetch(`/api/reports/${cur.id}/log`)).text(); p.hidden = !p.hidden; };
 }
 
-buildFrames(); applyHtml(); setPastDefault();
+buildFrames(); /* snímky: při stisku + herní screenshoty z okna kolem stisku; „přiložit“ = kopie do složky prilohy */
+let shotsKey = "";
+function drawShots() {
+  const box = document.getElementById("shotsBox");
+  if (!box || !cur) return;
+  const L = cur.shots || [];
+  shotsKey = JSON.stringify(L);
+  if (!L.length) { box.innerHTML = `<div class="hint">${t("rep.shotsNone")}</div>`; return; }
+  const src = n => `/api/reports/${encodeURIComponent(cur.id)}/shot?f=${encodeURIComponent(n)}`;
+  box.innerHTML = `<div class="shots">` + L.map((x, i) => `<div class="shot${x.attached ? " on" : ""}">
+      <a href="${src(x.name)}" target="_blank" rel="noopener"><img loading="lazy" src="${src(x.name)}" alt=""></a>
+      <label><input type="checkbox" data-i="${i}"${x.attached ? " checked" : ""}> ${t("rep.attach")}
+        <span class="when">${x.src === "pause" ? t("rep.shotPause") : fmtTime(x.ts, {day: undefined, month: undefined, second: "2-digit"})}</span></label></div>`).join("")
+    + `</div><div class="row" style="margin-top:6px"><button class="btn small" id="attDir">${t("rep.attDir")}</button></div>`;
+  box.querySelectorAll("input[data-i]").forEach(c => c.onchange = async () => {
+    const x = L[+c.dataset.i];
+    const r = await post(`/api/reports/${cur.id}`, {attach: x.name, on: c.checked});
+    if (r.ok) { x.attached = c.checked; c.closest(".shot").classList.toggle("on", c.checked); }
+  });
+  document.getElementById("attDir").onclick = () => post(`/api/reports/${cur.id}`, {open: "att"});
+}
+// herní screenshoty přibývají i po stisku (fotíš až potom) -> občas obnovit jen seznam snímků
+setInterval(async () => {
+  if (!cur || document.hidden) return;
+  const r = await (await fetch(`/api/reports/${cur.id}`)).json();
+  if (r && JSON.stringify(r.shots || []) !== shotsKey) { cur.shots = r.shots; drawShots(); }
+}, 10000);
+
+applyHtml(); setPastDefault();
 loadList().then(() => { if (items.length && !cur) openReport(items[0].id); });
 setInterval(() => { loadList(); if (cur && !cur.log_ready) drawCtx(); }, 3000);
 </script>

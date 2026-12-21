@@ -41,10 +41,13 @@ A small Windows tray app that tracks your **aUEC balance** from the game's local
 - **bug reports** (`/reporty`): press **Pause** in the game – the app beeps and saves what happened around that
   moment: a Game.log excerpt (5 min before, 30 s after) with your character name, GEID and account replaced, a
   summary (build, shard, game notifications, errors, disconnects) and a timeline from telemetry (location, ship,
-  quantum travel, tracked contract, events; with *Game Telemetry Debug Info* on also ping and server FPS).
-  Then fill in a form laid out like the Issue Council (category, title, steps, what happened, expected,
-  workaround) with live character counters, and copy it field by field. Nothing is sent anywhere – you submit
-  it yourself. The shortcut can be changed on the page
+  quantum travel, tracked contract, events; with *Game Telemetry Debug Info* on also ping and server FPS),
+  plus a **screenshot** of the game screen at the key press and your own in-game screenshots (PrintScreen) from
+  10 min before to 15 min after – tick the ones to attach (unticked by default: screenshots can show your name
+  or chat). That is usually all you need to **Contribute** to an existing issue. For a new one, open the form
+  laid out like the Issue Council (category, title, steps, what happened, expected, workaround, severity) with
+  live character counters, and copy it field by field. Nothing is sent anywhere – you submit it yourself. The
+  shortcut can be changed on the page
 - **resources** (`/suroviny`): your own notes on where to find what
 - dark / light theme, **English / Czech** UI, opens on your second monitor when the game starts
   (single monitor: click the tray icon); cards that aren't in use fold into buttons

@@ -73,9 +73,11 @@ a na `http://localhost:8765` ukazuje:
 - **reporty chyb** (`/reporty`): ve hře zmáčkni **Pause** – aplikace pípne a uloží, co se kolem té chvíle dělo:
   výřez Game.log (5 min před, 30 s po) s nahrazeným jménem postavy, GEID a účtem, shrnutí (build, shard,
   notifikace hry, chyby, odpojení) a časovou osu z telemetrie (místo, loď, kvantový skok, sledovaný kontrakt,
-  události; se zapnutým *Game Telemetry Debug Info* i ping a FPS serveru). Pak vyplníš formulář ve stejném
-  pořadí jako Issue Council (kategorie, title, kroky, co se stalo, co se mělo stát, workaround) s počítadly znaků
-  a zkopíruješ ho pole po poli. Nic se nikam neodesílá – report odešleš sám. Zkratku jde na stránce změnit,
+  události; se zapnutým *Game Telemetry Debug Info* i ping a FPS serveru) a k tomu **snímek** obrazovky se hrou
+  při stisku a tvoje herní screenshoty (PrintScreen) z okna 10 min před až 15 min po – zaškrtneš, které přiložit
+  (výchozí nezaškrtnuto: na snímku bývá jméno nebo chat). To většinou stačí na **Contribute** k existujícímu issue.
+  Pro nové issue rozbalíš formulář ve stejném pořadí jako Issue Council (kategorie, title, kroky, co se stalo, co
+  se mělo stát, workaround, závažnost) s počítadly znaků a zkopíruješ ho pole po poli. Nic se nikam neodesílá – report odešleš sám. Zkratku jde na stránce změnit,
 - **suroviny** (`/suroviny`): tvoje poznámky, kde co najdeš.
 
 Karty, které zrovna nic nedělají (cíl, pronájmy, rafinérie, expedice), se sbalí do tlačítek.

@@ -1074,8 +1074,10 @@ async function checkUpdate() {
 function drawUpdBtn(u) {
   const b = document.getElementById("updBtn");
   if (b.disabled) return;
-  const st = u.newer ? "new" : updState;  // novější verze platí i po obnovení stránky (pamatuje server)
-  b.textContent = st === "new" ? t("upd.btnNew", {v: u.latest}) : st === "latest" ? t("upd.btnLatest", {v: u.current})
+  // výsledek si pamatuje aplikace (vydrží obnovení stránky); u „nejnovější“ datum kontroly, ať je vidět, jak je starý
+  const st = u.newer ? "new" : updState === "error" ? "error" : u.checked && u.latest ? "latest" : updState;
+  const when = u.checked ? new Date(u.checked * 1000).toLocaleDateString(locale(), {day: "numeric", month: "numeric"}) : "";
+  b.textContent = st === "new" ? t("upd.btnNew", {v: u.latest}) : st === "latest" ? t("upd.btnLatest", {d: when})
     : st === "error" ? t("upd.btnError") : t("upd.btn");
   b.classList.toggle("new", st === "new");
   b.onclick = st === "new" ? () => window.open(u.url, "_blank", "noopener") : () => checkUpdate();

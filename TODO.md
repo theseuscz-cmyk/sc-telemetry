@@ -38,8 +38,18 @@
       `%LOCALAPPDATA%\Star Citizen\Crashes` (build.info, game.log s crash blokem: „Fatal Error Thrown: …“, Exception
       + digest, Is GPU crash / Timeout / out of memory, paměť), screenshot.jpg, error.dmp (~300 MB). Lehká varianta:
       automatický záznam (čas, hláška, paměť, kontext), „Hledat v IC“, počítadlo opakování stejného pádu, převod na report.
-- [ ] Issue Reporter – 2. část: screenshoty (ImageGrab + `LIVE\screenshots` v okně, výchozí nepřiložit).
 - [ ] Plán výroby uložit do data/ (teď jen prohlížeč) + napojení na Suroviny (kde co těžit).
+
+## 0.17.0 (vydáno 21. 12. 2026)
+- [x] **Issue Reporter – 2. část: screenshoty** (20. 12.): snímek monitoru se hrou při stisku zkratky (Pillow ImageGrab)
+      + herní screenshoty z `LIVE\screenshots` v okně −10 / +15 min (čas z názvu souboru); zaškrtnuté se kopírují do
+      `prilohy` (ty se přetáhnou do IC), tlačítko „Otevřít složku příloh“, export je přibalí.
+- [x] Krokový formulář pro IC je v základu zabalený (21. 12., Karel: nejčastěji Contribute k existujícímu issue – stačí
+      log + snímky + build/shard); rozepsaný draft se otevře sám. Uložit / Odesláno / Smazat zůstávají vidět.
+- [x] Reporty: závažnost podle IC (Critical / Hardly Playable / Playable / Polish) s průvodcem.
+- [x] Reporty: kategorie Exploit / Account Issue = soukromá (vidí jen autor a CIG) – nápověda u kategorií + závorka u čipu.
+- [x] Kontrola verze: „✓ máš nejnovější (kontrolováno 19. 12.)“ – datum poslední kontroly místo čísla verze
+      (výsledek si pamatuje aplikace, vydrží F5; dřív svítil, dokud se stránka nenačetla znovu – i dny).
 
 ## 0.16.0 (vydáno 19. 12. 2026)
 - [x] **Kontrola aktualizace – jen na kliknutí** (19. 12., Karel: repost na DC nestačí; slib „nic neposílá ven“):
