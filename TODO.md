@@ -1,6 +1,10 @@
 # ToDo
 
 ## Další verze
+- [x] **Issue #1 (29. 12. 2026)**: nákup komodity s auto-loadem do lodi stojí ~0,33 % víc než cena v logu
+      (log 1 243 091, strženo 1 247 231) -> u TDD nákupů tolerance jen nahoru do 1 %, náklad obchodu = skutečně
+      stržená částka. Claim v 5.0 má nový řádek `<Claim request sent> … Expedited: 0/1` -> parser. Testy v
+      `tests/test_issue1.py`. Starší nespárované nákupy (už zařazené jinam, např. ASOP) se samy nepřepárují.
 - [ ] **Issue Reporter** (nápad 18. 12. 2026, z Karlova návrhu s GPT; na 5.0 nečeká): podklady pro Issue Council
       bez přerušení hraní. Aplikace jen připraví, hráč vyplní a odešle sám (žádná AI, nic se neodesílá).
       - Zachycení: globální zkratka (RegisterHotKey vedle tray ikony, nastavitelná, ne kolize s bindy SC – hra ji

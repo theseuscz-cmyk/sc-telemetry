@@ -41,6 +41,9 @@ REFINERY_JOB_S = 300  # platba za zakázku rafinace přichází do 5 min po otev
 
 MATCH_BEFORE_S = 90     # událost z logu může předcházet změně zůstatku
 MATCH_AFTER_S = 20
+# Nákup komodity s auto-loadem do lodi stojí víc, než hra zapíše do logu (issue #1: log 1 243 091,
+# strženo 1 247 231 = +0,33 %; u nákupu do skladu stanice přirážka není). Jen směrem nahoru.
+TDD_BUY_SURCHARGE = 0.01
 CONTRACT_PAYOUT_S = 300  # výplata do 5 min po „KONTRAKT DOKONČEN“
 FINAL_AFTER_S = 45      # po této době se zkouší odvození / transakce je „nezařazená“
 
@@ -497,15 +500,20 @@ class Ledger:
                 cands = [(e, -e["amount"] if e["type"] in BUY_TYPES else e["amount"]) for e in evs]
                 cands = [c for c in cands if (c[1] < 0) == (diff < 0)]
 
+                def fits(combo):
+                    base = sum(c[1] for c in combo)
+                    extra = sum(c[1] for c in combo if c[0]["type"] == "tdd_buy") * TDD_BUY_SURCHARGE  # záporné
+                    return base + extra - tol <= diff <= base + tol
+
                 pick = None
-                singles = [c for c in cands if abs(c[1] - diff) <= tol]
+                singles = [c for c in cands if fits((c,))]
                 if singles:
                     pick = [min(singles, key=lambda c: abs(c[0]["ts"] - ts))[0]]
                 else:  # několik nákupů/prodejů sloučených do jedné změny zůstatku
                     cs = cands[-10:]
                     for r in range(2, len(cs) + 1):
                         for combo in combinations(cs, r):
-                            if abs(sum(c[1] for c in combo) - diff) <= tol:
+                            if fits(combo):
                                 pick = [c[0] for c in combo]
                                 break
                         if pick:
@@ -671,7 +679,10 @@ class Ledger:
         with self.lock:
             # jen obchody spárované se změnou zůstatku = skutečně proběhly
             rows = self.db.execute(
-                "SELECT e.id, e.ts, e.type, e.item, e.kiosk, e.qty, e.amount FROM events e "
+                # nákup sám na změně zůstatku: náklad = skutečně stržená částka (vč. přirážky za auto-load)
+                "SELECT e.id, e.ts, e.type, e.item, e.kiosk, e.qty, "
+                "CASE WHEN e.type='tdd_buy' AND (SELECT COUNT(*) FROM events x WHERE x.balance_id=e.balance_id)=1 "
+                "THEN -(SELECT b.diff FROM balance b WHERE b.id=e.balance_id) ELSE e.amount END FROM events e "
                 "WHERE e.env=? AND e.type IN ('tdd_buy','tdd_sell') AND e.balance_id IS NOT NULL ORDER BY e.ts",
                 (env,)).fetchall()
             terminals = sorted({n for k, n in self.db.execute("SELECT key, name FROM names WHERE key LIKE 'kiosk:%'")})

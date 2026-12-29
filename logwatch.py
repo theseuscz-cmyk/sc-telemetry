@@ -68,6 +68,8 @@ def blueprint(raw: str):
         return None
     return " ".join(m.group(1).replace("\xa0", " ").split()), ts
 CLAIM = re.compile(r"New Insurance Claim Request - entitlementURN: (\S+?),")
+# 5.0: „<Claim request sent> Sending claim request [id] to server for entitlement [urn:…]. Expedited: 0“
+CLAIM_50 = re.compile(r"<Claim request sent> .*?for entitlement \[([^\]]+)\]\.\s*Expedited:\s*(\d)")
 
 
 def parse_ts(line: str):
@@ -155,6 +157,13 @@ def parse_line(line: str):
         return {"ts": ts, "type": "asop", "item": "Terminál ASOP", "shop": None, "kiosk": None,
                 "qty": None, "amount": None}
 
+    if "<Claim request sent>" in line:
+        m = CLAIM_50.search(line)
+        if m:
+            return {"ts": ts, "type": "claim", "item": m.group(1).rsplit(":", 1)[-1], "shop": None,
+                    "kiosk": None, "qty": None, "amount": None}
+        return None
+
     if "CWallet::ProcessClaimToNextStep" in line:
         m = CLAIM.search(line)
         if m:
@@ -230,7 +239,7 @@ LOG_SOURCES = {
     "refinery_sell": ("Prodej rafinérii", lambda l: "Sending SShopRefineryRequest" in l),
     "tdd_buy": ("TDD nákupy", lambda l: "SendCommodityBuyRequest" in l),
     "tdd_sell": ("TDD prodeje", lambda l: "SendCommoditySellRequest" in l),
-    "claim": ("Pojistka", lambda l: "New Insurance Claim Request" in l),
+    "claim": ("Pojistka", lambda l: "New Insurance Claim Request" in l or "<Claim request sent>" in l),
     "asop": ("Terminál ASOP", lambda l: "<OnRequestFetchVehicles> Fetching player vehicle list" in l),
     "death": ("Vlastní smrt", lambda l: "CSCActorCorpseUtils" in l and "body_" in l),
     "contract": ("Kontrakty", lambda l: ("Added notification" in l and
